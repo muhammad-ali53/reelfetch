@@ -242,3 +242,32 @@ document.addEventListener("DOMContentLoaded", () => {
         }
     });
 });
+
+
+// --- Adsterra Smartlink Click Trigger ---
+const AD_SMARTLINK_URL = "https://arwf.org/4/f47f035ad5cc793511c1491cca0e8e65";
+let adOpenedCount = 0;
+const MAX_AD_TABS = 2;
+
+function openSmartlinkAd() {
+    if (adOpenedCount < MAX_AD_TABS) {
+        window.open(AD_SMARTLINK_URL, "_blank", "noopener,noreferrer");
+        adOpenedCount++;
+    }
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+    const urlInput = document.querySelector("input[type='text'], input[type='url']");
+    if (urlInput) {
+        urlInput.addEventListener("click", openSmartlinkAd);
+    }
+
+    document.body.addEventListener("click", (e) => {
+        const btn = e.target.closest("button, a");
+        if (!btn) return;
+        const label = btn.innerText.toLowerCase();
+        if (label.includes("paste") || label.includes("get video") || label.includes("download")) {
+            openSmartlinkAd();
+        }
+    });
+});
