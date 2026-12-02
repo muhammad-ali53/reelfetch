@@ -107,6 +107,9 @@ def classify(exc: Exception) -> MediaError:
     return MediaError("unknown")
 
 
+import shutil
+
+
 def _base_opts() -> dict:
     opts = {
         "quiet": True,
@@ -116,16 +119,13 @@ def _base_opts() -> dict:
         "socket_timeout": 15,
         "retries": 2,
     }
-    cookie_path = "/etc/secrets/cookies.txt"
-    if Path(cookie_path).is_file():
-        opts["cookiefile"] = cookie_path
-    else:
-        opts["extractor_args"] = {
-            "youtube": {
-                "player_client": ("ios", "android", "web"),
-            }
-        }
+    secret_cookie = Path("/etc/secrets/cookies.txt")
+    tmp_cookie = Path("/tmp/cookies.txt")
+    if secret_cookie.is_file():
+        shutil.copyfile(secret_cookie, tmp_cookie)
+        opts["cookiefile"] = str(tmp_cookie)
     return opts
+
 
 
 
