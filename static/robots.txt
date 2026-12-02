@@ -4,4 +4,4 @@ Disallow: /api/
 Disallow: /docs
 Disallow: /redoc
 
-Sitemap: https://your-domain.com/sitemap.xml
+Sitemap: https://reelfetch-gdl2.onrender.com/sitemap.xml
