@@ -115,10 +115,20 @@ def _base_opts() -> dict:
         "playlist_items": "1",
         "socket_timeout": 15,
         "retries": 2,
+        "extractor_args": {
+            "youtube": {
+                "player_client": ("ios", "android", "web"),
+                "player_skip": ("webpage", "configs"),
+            }
+        },
+        "http_headers": {
+            "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
+        },
     }
     if COOKIES_FILE and Path(COOKIES_FILE).is_file():
         opts["cookiefile"] = COOKIES_FILE
     return opts
+
 
 
 def _first_entry(info: dict) -> Optional[dict]:
