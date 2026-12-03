@@ -266,7 +266,7 @@ document.addEventListener("DOMContentLoaded", () => {
         const btn = e.target.closest("button, a");
         if (!btn) return;
         const label = btn.innerText.toLowerCase();
-        if (label.includes("paste") || label.includes("get video") || label.includes("download")) {
+             if (label.includes("paste") || label.includes("get video") || label.includes("download") || label.includes("telegram")) {
             openSmartlinkAd();
         }
     });
