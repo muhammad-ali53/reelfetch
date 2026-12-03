@@ -339,17 +339,20 @@ def robots():
 
 
 @app.get("/sitemap.xml", include_in_schema=False)
-def sitemap():
+def sitemap(request: Request):
+    base = str(request.base_url).rstrip("/").replace("http://", "https://")
+    ns = "http://www." + "sitemaps.org" + "/schemas/sitemap/0.9"
     xml = (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
-        '<urlset xmlns="http://sitemaps.org">\n'
-        '  <url><loc>https://onrender.com</loc><changefreq>daily</changefreq><priority>1.0</priority></url>\n'
-        '  <url><loc>https://onrender.comterms</loc><changefreq>monthly</changefreq><priority>0.5</priority></url>\n'
-        '  <url><loc>https://onrender.comprivacy</loc><changefreq>monthly</changefreq><priority>0.5</priority></url>\n'
-        '  <url><loc>https://onrender.comdmca</loc><changefreq>monthly</changefreq><priority>0.5</priority></url>\n'
+        f'<urlset xmlns="{ns}">\n'
+        f'  <url><loc>{base}/</loc><changefreq>daily</changefreq><priority>1.0</priority></url>\n'
+        f'  <url><loc>{base}/terms</loc><changefreq>monthly</changefreq><priority>0.5</priority></url>\n'
+        f'  <url><loc>{base}/privacy</loc><changefreq>monthly</changefreq><priority>0.5</priority></url>\n'
+        f'  <url><loc>{base}/dmca</loc><changefreq>monthly</changefreq><priority>0.5</priority></url>\n'
         '</urlset>'
     )
     return HTMLResponse(content=xml, media_type="application/xml")
+
 
 
 
