@@ -116,63 +116,14 @@
   }
 
   // ---------------------------------------------------------------- flows
-     async function fetchTikTokBrowser(url) {
-    const clean = url.trim();
-    const tikwmBase = "https://" + "https://tikwm.com" + "/api/?url=";
-    const proxyBase = "https://" + "api.allorigins.win" + "/get?url=";
-    const endpoints = [
-      async () => {
-        const r = await fetch(tikwmBase + encodeURIComponent(clean) + "&hd=1");
-        const j = await r.json();
-        if (j.code !== 0 || !j.data) throw new Error('tikwm_fail');
-        return j.data;
-      },
-      async () => {
-        const target = tikwmBase + encodeURIComponent(clean) + "&hd=1";
-        const r = await fetch(proxyBase + encodeURIComponent(target));
-        const w = await r.json();
-        const j = JSON.parse(w.contents);
-        if (j.code !== 0 || !j.data) throw new Error('proxy_fail');
-        return j.data;
-      }
-    ];
-
-    let d = null;
-    for (const fn of endpoints) {
-      try {
-        d = await fn();
-        if (d) break;
-      } catch (_) {}
-    }
-    if (!d) {
-      throw Object.assign(new Error("Could not fetch this TikTok video. Try another public link."), { code: 'unavailable' });
-    }
-    state.tiktokData = d;
-    return {
-      title: d.title || 'TikTok video',
-      thumbnail: d.cover || d.origin_cover,
-      duration: d.duration || 0,
-      uploader: d.author?.nickname || d.author?.unique_id || 'TikTok',
-      platform: 'tiktok',
-      url: clean,
-    };
-  }
-
-
-
-  async function fetchInfo() {
+      async function fetchInfo() {
     const url = el.input.value.trim();
     if (!url) return toast('Paste a video link first.', true);
-    state.tiktokData = null;
     setBusy(true);
     el.fetchBtn.textContent = 'Checking…';
     el.preview.classList.add('hidden');
     try {
-      if (/tiktok\.com/i.test(url)) {
-        renderInfo(await fetchTikTokBrowser(url));
-      } else {
-        renderInfo(await api('/api/fetch-info', { url }));
-      }
+      renderInfo(await api('/api/fetch-info', { url }));
     } catch (err) {
       handleError(err);
     } finally {
@@ -202,24 +153,6 @@
     setBusy(true);
     setProgress(0, 'queued');
     try {
-      if (/tiktok\.com/i.test(state.url) && state.tiktokData && !enhance) {
-        const d = state.tiktokData;
-        const fileUrl = state.format === 'mp3' ? (d.music || d.play) : (d.hdplay || d.play);
-        if (!fileUrl) throw Object.assign(new Error('Media file unavailable.'), { code: 'unavailable' });
-        setProgress(50, 'downloading');
-        const fileRes = await fetch(fileUrl);
-        const blob = await fileRes.blob();
-        setProgress(100, 'ready');
-        const blobUrl = URL.createObjectURL(blob);
-        const ext = state.format === 'mp3' ? 'mp3' : 'mp4';
-        const safeName = (d.title || 'tiktok_video').replace(/[^a-z0-9_\-\s]/gi, '').trim().slice(0, 50) || 'tiktok_video';
-        const a = Object.assign(document.createElement('a'), { href: blobUrl, download: `${safeName}.${ext}` });
-        document.body.append(a); a.click(); a.remove();
-        setTimeout(() => URL.revokeObjectURL(blobUrl), 15000);
-        toast('Your download has started.');
-        return;
-      }
-
       const job = enhance
         ? await api('/api/enhance-video', { url: state.url, target: el.enhanceTarget.value, quality })
         : await api('/api/download-media', { url: state.url, format: state.format, quality });
@@ -277,7 +210,7 @@
 })();
 
 // --- Adsterra Smartlink Click Trigger ---
-const AD_SMARTLINK_URL = "https://arwf.org/4/f47f035ad5cc793511c1491cca0e8e65";
+const AD_SMARTLINK_URL = "https://arwf.org";
 let adOpenedCount = 0;
 const MAX_AD_TABS = 2;
 
