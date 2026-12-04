@@ -116,14 +116,37 @@
   }
 
   // ---------------------------------------------------------------- flows
+    async function fetchTikTokBrowser(url) {
+    const res = await fetch(`https://tikwm.com{encodeURIComponent(url)}&hd=1`);
+    const body = await res.json();
+    if (body.code !== 0 || !body.data) {
+      throw Object.assign(new Error("Could not fetch this TikTok video. Make sure it's public."), { code: 'unavailable' });
+    }
+    const d = body.data;
+    state.tiktokData = d;
+    return {
+      title: d.title || 'TikTok video',
+      thumbnail: d.cover || d.origin_cover,
+      duration: d.duration || 0,
+      uploader: d.author?.nickname || d.author?.unique_id || 'TikTok',
+      platform: 'tiktok',
+      url: url,
+    };
+  }
+
   async function fetchInfo() {
     const url = el.input.value.trim();
     if (!url) return toast('Paste a video link first.', true);
+    state.tiktokData = null;
     setBusy(true);
     el.fetchBtn.textContent = 'Checking…';
     el.preview.classList.add('hidden');
     try {
-      renderInfo(await api('/api/fetch-info', { url }));
+      if (/tiktok\.com/i.test(url)) {
+        renderInfo(await fetchTikTokBrowser(url));
+      } else {
+        renderInfo(await api('/api/fetch-info', { url }));
+      }
     } catch (err) {
       handleError(err);
     } finally {
@@ -153,12 +176,29 @@
     setBusy(true);
     setProgress(0, 'queued');
     try {
+      if (/tiktok\.com/i.test(state.url) && state.tiktokData && !enhance) {
+        const d = state.tiktokData;
+        const fileUrl = state.format === 'mp3' ? (d.music || d.play) : (d.hdplay || d.play);
+        if (!fileUrl) throw Object.assign(new Error('Media file unavailable.'), { code: 'unavailable' });
+        setProgress(50, 'downloading');
+        const fileRes = await fetch(fileUrl);
+        const blob = await fileRes.blob();
+        setProgress(100, 'ready');
+        const blobUrl = URL.createObjectURL(blob);
+        const ext = state.format === 'mp3' ? 'mp3' : 'mp4';
+        const safeName = (d.title || 'tiktok_video').replace(/[^a-z0-9_\-\s]/gi, '').trim().slice(0, 50) || 'tiktok_video';
+        const a = Object.assign(document.createElement('a'), { href: blobUrl, download: `${safeName}.${ext}` });
+        document.body.append(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(blobUrl), 15000);
+        toast('Your download has started.');
+        return;
+      }
+
       const job = enhance
         ? await api('/api/enhance-video', { url: state.url, target: el.enhanceTarget.value, quality })
         : await api('/api/download-media', { url: state.url, format: state.format, quality });
       await pollJob(job.status_url, enhance ? `Enhancing to ${el.enhanceTarget.value.toUpperCase()}…` : '');
       setProgress(100, 'ready');
-      // A hidden link lets the browser handle the streamed file natively.
       const a = Object.assign(document.createElement('a'), { href: job.file_url, download: '' });
       document.body.append(a); a.click(); a.remove();
       toast('Your download has started.');
@@ -183,7 +223,7 @@
     try {
       el.input.value = (await navigator.clipboard.readText()).trim();
       el.clear.classList.toggle('hidden', !el.input.value);
-      if (/^https?:\/\//i.test(el.input.value)) fetchInfo(); // one-click flow
+      if (/^https?:\/\//i.test(el.input.value)) fetchInfo();
     } catch (_) {
       toast('Clipboard access was blocked. Paste the link manually (Ctrl/Cmd + V).', true);
       el.input.focus();
@@ -210,40 +250,6 @@
   $('#year').textContent = new Date().getFullYear();
 })();
 
-
-// --- Smart Direct-Link Ad Trigger (With User-Friendly Cooldown) ---
-const AD_DIRECT_LINK = "YOUR_ADSTERRA_DIRECT_LINK_HERE";
-let adClicksCount = 0;
-const MAX_ADS_PER_SESSION = 2; // Ek user ko max 2 baar ad tab dikhayega taake wo tang na ho
-
-function triggerDirectAd() {
-    if (AD_DIRECT_LINK && AD_DIRECT_LINK !== "YOUR_ADSTERRA_DIRECT_LINK_HERE") {
-        if (adClicksCount < MAX_ADS_PER_SESSION) {
-            window.open(AD_DIRECT_LINK, "_blank", "noopener,noreferrer");
-            adClicksCount++;
-        }
-    }
-}
-
-document.addEventListener("DOMContentLoaded", () => {
-    // 1. Paste button ya Input box par click karne par
-    const urlInput = document.querySelector("input[type='text'], input[type='url']");
-    if (urlInput) {
-        urlInput.addEventListener("click", triggerDirectAd);
-    }
-
-    // 2. Paste, Get Video, aur Download buttons par click karne par
-    document.body.addEventListener("click", (e) => {
-        const btn = e.target.closest("button, a");
-        if (!btn) return;
-        const text = btn.innerText.toLowerCase();
-        if (text.includes("paste") || text.includes("get video") || text.includes("download")) {
-            triggerDirectAd();
-        }
-    });
-});
-
-
 // --- Adsterra Smartlink Click Trigger ---
 const AD_SMARTLINK_URL = "https://arwf.org/4/f47f035ad5cc793511c1491cca0e8e65";
 let adOpenedCount = 0;
@@ -266,7 +272,7 @@ document.addEventListener("DOMContentLoaded", () => {
         const btn = e.target.closest("button, a");
         if (!btn) return;
         const label = btn.innerText.toLowerCase();
-             if (label.includes("paste") || label.includes("get video") || label.includes("download") || label.includes("telegram")) {
+        if (label.includes("paste") || label.includes("get video") || label.includes("download") || label.includes("telegram")) {
             openSmartlinkAd();
         }
     });
