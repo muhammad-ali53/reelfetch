@@ -161,8 +161,13 @@
       const a = Object.assign(document.createElement('a'), { href: job.file_url, download: '' });
       document.body.append(a); a.click(); a.remove();
       toast('Your download has started.');
-    } catch (err) {
+        } catch (err) {
       el.progressWrap.classList.add('hidden');
+      if (err.code === 'direct_url' && err.message) {
+        window.open(err.message, '_blank', 'noopener,noreferrer');
+        toast('Your media stream opened in a new tab.');
+        return;
+      }
       handleError(err);
     } finally {
       setBusy(false);
