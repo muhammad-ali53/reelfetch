@@ -110,7 +110,7 @@ def classify(exc: Exception) -> MediaError:
 import shutil
 
 
-def _base_opts() -> dict:
+def _base_opts(url: str = "") -> dict:
     opts = {
         "quiet": True,
         "no_warnings": True,
@@ -123,12 +123,15 @@ def _base_opts() -> dict:
             "Accept-Language": "en-US,en;q=0.9",
         },
     }
-    secret_cookie = Path("/etc/secrets/cookies.txt")
-    tmp_cookie = Path("/tmp/cookies.txt")
-    if secret_cookie.is_file():
-        shutil.copyfile(secret_cookie, tmp_cookie)
-        opts["cookiefile"] = str(tmp_cookie)
+    if "youtube.com" in url or "youtu.be" in url:
+        secret_cookie = Path("/etc/secrets/cookies.txt")
+        tmp_cookie = Path("/tmp/cookies.txt")
+        if secret_cookie.is_file():
+            import shutil
+            shutil.copyfile(secret_cookie, tmp_cookie)
+            opts["cookiefile"] = str(tmp_cookie)
     return opts
+
 
 
 
