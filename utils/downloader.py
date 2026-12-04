@@ -1,4 +1,4 @@
-"""yt-dlp wrapper: URL validation, metadata lookup and media download.
+"""yt-dlp wrapper with TikTok API fallback: URL validation, metadata lookup and media download.
 
 Everything here is synchronous; the API layer runs it in worker threads.
 Failures are normalised into MediaError so the HTTP layer and the frontend
@@ -6,8 +6,13 @@ assistant can react to a stable error `code` instead of parsing yt-dlp text.
 """
 from __future__ import annotations
 
+import json
 import logging
 import os
+import shutil
+import subprocess
+import urllib.parse
+import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Optional
@@ -19,9 +24,8 @@ from yt_dlp.utils import DownloadError, ExtractorError
 log = logging.getLogger("reelfetch.downloader")
 
 MAX_DURATION_SECONDS = int(os.getenv("MAX_DURATION_SECONDS", "1800"))
-COOKIES_FILE = os.getenv("COOKIES_FILE", "")
+COOKIES_FILE = os.getenv("COOKIES_FILE", "/etc/secrets/cookies.txt")
 
-# platform -> domains (subdomains such as vm.tiktok.com or m.facebook.com match too)
 PLATFORMS = {
     "youtube": ("youtube.com", "youtu.be", "youtube-nocookie.com"),
     "tiktok": ("tiktok.com",),
@@ -47,10 +51,9 @@ MESSAGES = {
     "unknown": "Something went wrong while processing this link.",
 }
 
-# Order matters: the first group with a matching phrase wins.
 _ERROR_PATTERNS = [
     ("age_restricted", ("confirm your age", "age-restricted", "age restricted", "inappropriate for some users")),
-    ("bot_check", ("not a bot", "captcha")),
+    ("bot_check", ("not a bot", "captcha", "ip address is blocked")),
     ("private", ("private video", "is private", "login required", "log in", "logged-in", "sign in",
                  "requires authentication", "cookies")),
     ("geo_blocked", ("not available in your country", "geo-restricted", "geo restricted")),
@@ -59,6 +62,11 @@ _ERROR_PATTERNS = [
     ("upstream_limited", ("429", "too many requests")),
     ("timeout", ("timed out", "timeout", "connection reset")),
 ]
+
+BROWSER_UA = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+    "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+)
 
 
 class MediaError(Exception):
@@ -86,8 +94,7 @@ def detect_platform(url: str) -> Optional[str]:
 
 
 def validate_url(url: str) -> tuple[str, str]:
-    """Return (clean_url, platform) or raise MediaError. Doubles as an SSRF guard:
-    only whitelisted social domains ever reach yt-dlp."""
+    """Return (clean_url, platform) or raise MediaError."""
     url = (url or "").strip()
     parsed = urlparse(url)
     if parsed.scheme not in ("http", "https") or not parsed.hostname:
@@ -107,10 +114,7 @@ def classify(exc: Exception) -> MediaError:
     return MediaError("unknown")
 
 
-import shutil
-
-
-def _base_opts(url: str = "") -> dict:
+def _base_opts(platform: str = "") -> dict:
     opts = {
         "quiet": True,
         "no_warnings": True,
@@ -119,27 +123,52 @@ def _base_opts(url: str = "") -> dict:
         "socket_timeout": 20,
         "retries": 3,
         "http_headers": {
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+            "User-Agent": BROWSER_UA,
             "Accept-Language": "en-US,en;q=0.9",
         },
     }
-    if "youtube.com" in url or "youtu.be" in url:
-        secret_cookie = Path("/etc/secrets/cookies.txt")
-        tmp_cookie = Path("/tmp/cookies.txt")
-        if secret_cookie.is_file():
-            import shutil
-            shutil.copyfile(secret_cookie, tmp_cookie)
-            opts["cookiefile"] = str(tmp_cookie)
+    if platform == "youtube":
+        cookie_src = Path(COOKIES_FILE) if COOKIES_FILE else Path("/etc/secrets/cookies.txt")
+        if not cookie_src.is_file():
+            cookie_src = Path("/etc/secrets/cookies.txt")
+        if cookie_src.is_file():
+            tmp_cookie = Path("/tmp/cookies.txt")
+            try:
+                shutil.copyfile(cookie_src, tmp_cookie)
+                opts["cookiefile"] = str(tmp_cookie)
+            except OSError:
+                opts["cookiefile"] = str(cookie_src)
     return opts
 
 
+def _tikwm_lookup(url: str) -> dict:
+    """Fallback metadata & direct no-watermark links for TikTok when cloud IP is blocked."""
+    api_url = "https://tikwm.com"
+    payload = urllib.parse.urlencode({"url": url, "hd": "1"}).encode("utf-8")
+    req = urllib.request.Request(
+        api_url,
+        data=payload,
+        headers={"User-Agent": BROWSER_UA, "Accept": "application/json"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            body = json.loads(resp.read().decode("utf-8"))
+    except Exception as exc:
+        log.warning("TikWM fallback request failed: %s", exc)
+        raise MediaError("bot_check") from exc
+
+    if body.get("code") != 0 or not body.get("data"):
+        raise MediaError("unavailable")
+    return body["data"]
 
 
-
+def _download_file(direct_url: str, dest: Path) -> None:
+    req = urllib.request.Request(direct_url, headers={"User-Agent": BROWSER_UA})
+    with urllib.request.urlopen(req, timeout=60) as resp, open(dest, "wb") as fh:
+        shutil.copyfileobj(resp, fh)
 
 
 def _first_entry(info: dict) -> Optional[dict]:
-    """Instagram carousels and some X posts come back as playlists; use the first video."""
     if info.get("_type") == "playlist":
         entries = [e for e in (info.get("entries") or []) if e]
         return entries[0] if entries else None
@@ -162,27 +191,88 @@ def _extract(ydl: yt_dlp.YoutubeDL, url: str) -> dict:
 def fetch_info(url: str) -> dict:
     """Lightweight metadata lookup for the preview card (nothing is downloaded)."""
     clean, platform = validate_url(url)
-    with yt_dlp.YoutubeDL(_base_opts()) as ydl:
-        info = _extract(ydl, clean)
-    return {
-        "title": info.get("title") or "Untitled video",
-        "thumbnail": info.get("thumbnail"),
-        "duration": info.get("duration"),
-        "uploader": info.get("uploader") or info.get("channel"),
-        "platform": platform,
-        "url": clean,
-    }
-
+    try:
+        with yt_dlp.YoutubeDL(_base_opts(platform)) as ydl:
+            info = _extract(ydl, clean)
+        return {
+            "title": info.get("title") or "Untitled video",
+            "thumbnail": info.get("thumbnail"),
+            "duration": info.get("duration"),
+            "uploader": info.get("uploader") or info.get("channel"),
+            "platform": platform,
+            "url": clean,
+        }
+    except MediaError:
+        if platform != "tiktok":
+            raise
+        data = _tikwm_lookup(clean)
+        author = data.get("author") or {}
+        return {
+            "title": data.get("title") or "TikTok video",
+            "thumbnail": data.get("cover") or data.get("origin_cover"),
+            "duration": data.get("duration"),
+            "uploader": author.get("nickname") or author.get("unique_id"),
+            "platform": "tiktok",
+            "url": clean,
+        }
 
 def _video_format(quality: str, platform: str) -> str:
     h = int(quality)
     if platform == "tiktok":
-        # TikTok lists a "download" format that carries the watermark; skip it.
         nw = "[format_id!=download]"
         return f"bv*[height<=?{h}]{nw}+ba/b[height<=?{h}]{nw}/b{nw}/b"
-    # Prefer H.264 + AAC so the MP4 plays everywhere, then relax step by step.
-    return (f"bv*[height<={h}][ext=mp4]+ba[ext=m4a]/bv*[height<={h}]+ba/"
-            f"b[height<={h}]/b")
+    return (
+        f"bv*[height<={h}][ext=mp4]+ba[ext=m4a]/bv*[height<={h}]+ba/"
+        f"b[height<={h}]/b"
+    )
+
+
+def _download_tiktok_fallback(
+    url: str,
+    *,
+    fmt: str,
+    quality: str,
+    workdir: Path,
+    on_progress: Callable[[str, float], None],
+    max_seconds: Optional[int] = None,
+) -> DownloadResult:
+    data = _tikwm_lookup(url)
+    duration = data.get("duration")
+    if duration and duration > MAX_DURATION_SECONDS:
+        raise MediaError("too_long")
+    if max_seconds and duration and duration > max_seconds:
+        raise MediaError("too_long_enhance")
+
+    vid_id = str(data.get("id") or "tiktok_media")
+    title = (data.get("title") or vid_id).strip()
+    on_progress("downloading", 35)
+
+    if fmt == "mp3":
+        music_url = data.get("music")
+        if music_url:
+            dest = workdir / f"{vid_id}.mp3"
+            _download_file(music_url, dest)
+            on_progress("processing", 100)
+            return DownloadResult(path=dest, title=title, ext="mp3")
+
+        video_url = data.get("hdplay") or data.get("play")
+        if not video_url:
+            raise MediaError("unavailable")
+        raw_mp4 = workdir / f"{vid_id}_raw.mp4"
+        dest_mp3 = workdir / f"{vid_id}.mp3"
+        _download_file(video_url, raw_mp4)
+        on_progress("processing", 80)
+        cmd = ["ffmpeg", "-y", "-i", str(raw_mp4), "-vn", "-b:a", f"{quality}k", str(dest_mp3)]
+        subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return DownloadResult(path=dest_mp3, title=title, ext="mp3")
+
+    video_url = data.get("hdplay") or data.get("play")
+    if not video_url:
+        raise MediaError("unavailable")
+    dest_mp4 = workdir / f"{vid_id}.mp4"
+    _download_file(video_url, dest_mp4)
+    on_progress("processing", 100)
+    return DownloadResult(path=dest_mp4, title=title, ext="mp4")
 
 
 def download(
@@ -206,13 +296,18 @@ def download(
         elif d.get("status") == "finished":
             on_progress("processing", 100)
 
-    opts = _base_opts()
+    opts = _base_opts(platform)
     opts.update(outtmpl=str(workdir / "%(id)s.%(ext)s"), progress_hooks=[hook])
     if fmt == "mp3":
         opts.update(
             format="bestaudio/best",
-            postprocessors=[{"key": "FFmpegExtractAudio", "preferredcodec": "mp3",
-                             "preferredquality": quality}],
+            postprocessors=[
+                {
+                    "key": "FFmpegExtractAudio",
+                    "preferredcodec": "mp3",
+                    "preferredquality": quality,
+                }
+            ],
         )
     else:
         opts.update(format=_video_format(quality, platform), merge_output_format="mp4")
@@ -226,16 +321,35 @@ def download(
             if max_seconds and duration and duration > max_seconds:
                 raise MediaError("too_long_enhance")
             ydl.process_ie_result(info, download=True)
-    except MediaError:
+    except MediaError as exc:
+        if platform == "tiktok" and exc.code in ("bot_check", "unknown", "upstream_limited", "timeout"):
+            return _download_tiktok_fallback(
+                clean,
+                fmt=fmt,
+                quality=quality,
+                workdir=workdir,
+                on_progress=on_progress,
+                max_seconds=max_seconds,
+            )
         raise
     except (DownloadError, ExtractorError) as exc:
-        raise classify(exc) from exc
+        err = classify(exc)
+        if platform == "tiktok" and err.code in ("bot_check", "unknown", "upstream_limited", "timeout"):
+            return _download_tiktok_fallback(
+                clean,
+                fmt=fmt,
+                quality=quality,
+                workdir=workdir,
+                on_progress=on_progress,
+                max_seconds=max_seconds,
+            )
+        raise err from exc
     except (TimeoutError, OSError) as exc:
         raise MediaError("timeout") from exc
 
     wanted = ".mp3" if fmt == "mp3" else ".mp4"
     files = [p for p in workdir.iterdir() if p.suffix == wanted]
-    if not files:  # e.g. a single-stream webm that never needed merging
+    if not files:
         files = [p for p in workdir.iterdir() if p.suffix not in {".part", ".ytdl", ".json"}]
     if not files:
         raise MediaError("unknown", "The download finished but no file was produced.")
