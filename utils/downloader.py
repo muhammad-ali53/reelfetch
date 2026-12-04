@@ -376,7 +376,14 @@ def download(
 
             if fmt == "mp3":
                 audios = [f for f in adaptive if "audio" in (f.get("mimeType") or "") and f.get("url")]
-                src = audios[0]["url"] if audios else (formats[0]["url"] if formats else None)
+                orig_audios = [
+                    f for f in audios
+                    if (f.get("audioTrack") or {}).get("audioIsDefault")
+                    or "original" in ((f.get("audioTrack") or {}).get("displayName") or "").lower()
+                ]
+                pick_list = orig_audios or audios
+                src = pick_list[-1]["url"] if pick_list else (formats[0]["url"] if formats else None)
+
                 if not src:
                     raise MediaError("unavailable")
                 try:
