@@ -118,34 +118,22 @@
   // ---------------------------------------------------------------- flows
      async function fetchTikTokBrowser(url) {
     const clean = url.trim();
+    const tikwmBase = "https://" + "https://tikwm.com" + "/api/?url=";
+    const proxyBase = "https://" + "api.allorigins.win" + "/get?url=";
     const endpoints = [
       async () => {
-        const r = await fetch(`https://tikwm.com{encodeURIComponent(clean)}&hd=1`);
+        const r = await fetch(tikwmBase + encodeURIComponent(clean) + "&hd=1");
         const j = await r.json();
         if (j.code !== 0 || !j.data) throw new Error('tikwm_fail');
         return j.data;
       },
       async () => {
-        const proxy = `https://allorigins.win{encodeURIComponent('https://tikwm.com' + encodeURIComponent(clean) + '&hd=1')}`;
-        const r = await fetch(proxy);
+        const target = tikwmBase + encodeURIComponent(clean) + "&hd=1";
+        const r = await fetch(proxyBase + encodeURIComponent(target));
         const w = await r.json();
         const j = JSON.parse(w.contents);
         if (j.code !== 0 || !j.data) throw new Error('proxy_fail');
         return j.data;
-      },
-      async () => {
-        const r = await fetch(`https://eu.org{encodeURIComponent(clean)}`);
-        const j = await r.json();
-        if (!j.video?.noWatermark) throw new Error('tikly_fail');
-        return {
-          title: j.title || 'TikTok video',
-          cover: j.video.cover || j.video.originCover,
-          duration: 0,
-          author: { nickname: j.author?.name || 'TikTok' },
-          play: j.video.noWatermark,
-          hdplay: j.video.noWatermark,
-          music: j.music?.play_url,
-        };
       }
     ];
 
@@ -169,6 +157,7 @@
       url: clean,
     };
   }
+
 
 
   async function fetchInfo() {
