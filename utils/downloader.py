@@ -1,10 +1,12 @@
-"""Self-healing multi-engine downloader for YouTube, TikTok, Instagram, Facebook & X."""
+"""Multi-engine self-healing downloader with RapidAPI fallback for TikTok, Instagram, Facebook & X."""
 from __future__ import annotations
 
 import json
 import logging
 import os
 import shutil
+import subprocess
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
@@ -18,7 +20,8 @@ log = logging.getLogger("reelfetch.downloader")
 
 MAX_DURATION_SECONDS = int(os.getenv("MAX_DURATION_SECONDS", "1800"))
 COOKIES_FILE = os.getenv("COOKIES_FILE", "/etc/secrets/cookies.txt")
-COBALT_API_URL = os.getenv("COBALT_API_URL", "https://cobalt.tools")
+RAPIDAPI_KEY = os.getenv("RAPIDAPI_KEY", "").strip()
+RAPIDAPI_HOST = "instagram-downloader-download-instagram-videos-stories1.p.rapidapi.com"
 
 PLATFORMS = {
     "youtube": ("youtube.com", "youtu.be", "youtube-nocookie.com"),
@@ -62,13 +65,11 @@ BROWSER_UA = (
     "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 )
 
-
 class MediaError(Exception):
     def __init__(self, code: str, message: Optional[str] = None):
         self.code = code
         self.message = message or MESSAGES.get(code, MESSAGES["unknown"])
         super().__init__(self.message)
-
 
 @dataclass
 class DownloadResult:
@@ -76,14 +77,12 @@ class DownloadResult:
     title: str
     ext: str
 
-
 def detect_platform(url: str) -> Optional[str]:
     host = (urlparse(url).hostname or "").lower()
     for name, domains in PLATFORMS.items():
         if any(host == d or host.endswith("." + d) for d in domains):
             return name
     return None
-
 
 def validate_url(url: str) -> tuple[str, str]:
     url = (url or "").strip()
@@ -95,7 +94,6 @@ def validate_url(url: str) -> tuple[str, str]:
         raise MediaError("unsupported")
     return url, platform
 
-
 def classify(exc: Exception) -> MediaError:
     text = str(exc).lower()
     for code, needles in _ERROR_PATTERNS:
@@ -103,7 +101,6 @@ def classify(exc: Exception) -> MediaError:
             return MediaError(code)
     log.warning("Unclassified yt-dlp error: %s", exc)
     return MediaError("unknown")
-
 
 def _base_opts(platform: str = "", use_cookies: bool = True) -> dict:
     opts = {
@@ -137,45 +134,41 @@ def _base_opts(platform: str = "", use_cookies: bool = True) -> dict:
                     opts["cookiefile"] = str(cookie_src)
     return opts
 
-def _cobalt_fallback(url: str, fmt: str = "mp4", quality: str = "720") -> Optional[str]:
-    """Universal open-API fallback when cloud IP is blocked."""
-    payload = json.dumps({
-        "url": url,
-        "videoQuality": quality,
-        "downloadMode": "audio" if fmt == "mp3" else "auto",
-        "audioFormat": "mp3",
-    }).encode("utf-8")
+
+def _rapidapi_lookup(url: str) -> Optional[dict]:
+    """Fetch direct media links via RapidAPI for TikTok, Instagram, Facebook & X."""
+    if not RAPIDAPI_KEY:
+        return None
+    enc_url = urllib.parse.quote(url, safe="")
+    endpoint = f"https://{RAPIDAPI_HOST}/fetch?url={enc_url}"
     req = urllib.request.Request(
-        COBALT_API_URL,
-        data=payload,
+        endpoint,
         headers={
             "User-Agent": BROWSER_UA,
             "Accept": "application/json",
-            "Content-Type": "application/json",
+            "x-rapidapi-host": RAPIDAPI_HOST,
+            "x-rapidapi-key": RAPIDAPI_KEY,
         },
     )
     try:
-        with urllib.request.urlopen(req, timeout=20) as resp:
+        with urllib.request.urlopen(req, timeout=25) as resp:
             data = json.loads(resp.read().decode("utf-8"))
-        if data.get("status") in ("tunnel", "redirect", "stream") and data.get("url"):
-            return data["url"]
+        if data.get("ok") and (data.get("download_url") or data.get("items")):
+            return data
     except Exception as exc:
-        log.warning("Cobalt fallback failed: %s", exc)
+        log.warning("RapidAPI lookup failed: %s", exc)
     return None
-
 
 def _download_file(direct_url: str, dest: Path) -> None:
     req = urllib.request.Request(direct_url, headers={"User-Agent": BROWSER_UA})
     with urllib.request.urlopen(req, timeout=60) as resp, open(dest, "wb") as fh:
         shutil.copyfileobj(resp, fh)
 
-
 def _first_entry(info: dict) -> Optional[dict]:
     if info.get("_type") == "playlist":
         entries = [e for e in (info.get("entries") or []) if e]
         return entries[0] if entries else None
     return info
-
 
 def _extract(ydl: yt_dlp.YoutubeDL, url: str) -> dict:
     try:
@@ -188,7 +181,6 @@ def _extract(ydl: yt_dlp.YoutubeDL, url: str) -> dict:
     if not info:
         raise MediaError("unavailable")
     return info
-
 
 def fetch_info(url: str) -> dict:
     clean, platform = validate_url(url)
@@ -207,17 +199,20 @@ def fetch_info(url: str) -> dict:
         except MediaError:
             if platform != "youtube" or not use_cookies:
                 break
-    if _cobalt_fallback(clean):
-        return {
-            "title": f"{platform.capitalize()} Video",
-            "thumbnail": None,
-            "duration": 0,
-            "uploader": platform.capitalize(),
-            "platform": platform,
-            "url": clean,
-        }
-    raise MediaError("bot_check")
 
+    if platform in ("tiktok", "instagram", "facebook", "x"):
+        rdata = _rapidapi_lookup(clean)
+        if rdata:
+            return {
+                "title": (rdata.get("caption") or f"{platform.capitalize()} Video")[:120],
+                "thumbnail": rdata.get("thumbnail_url"),
+                "duration": rdata.get("duration") or 0,
+                "uploader": rdata.get("author") or platform.capitalize(),
+                "platform": platform,
+                "url": clean,
+            }
+
+    raise MediaError("bot_check")
 
 def _video_format(quality: str, platform: str) -> str:
     h = int(quality)
@@ -228,7 +223,6 @@ def _video_format(quality: str, platform: str) -> str:
         f"bv*[height<={h}][ext=mp4]+ba[ext=m4a]/bv*[height<={h}]+ba/"
         f"b[height<={h}]/b"
     )
-
 
 def download(
     url: str,
@@ -291,13 +285,45 @@ def download(
             if platform != "youtube" or not use_cookies:
                 break
 
-    direct_url = _cobalt_fallback(clean, fmt=fmt, quality=quality)
-    if direct_url:
-        ext = "mp3" if fmt == "mp3" else "mp4"
-        dest = workdir / f"reelfetch_{platform}.{ext}"
-        on_progress("downloading", 50)
-        _download_file(direct_url, dest)
-        on_progress("processing", 100)
-        return DownloadResult(path=dest, title=f"reelfetch_{platform}", ext=ext)
+    if platform in ("tiktok", "instagram", "facebook", "x"):
+        rdata = _rapidapi_lookup(clean)
+        if rdata:
+            duration = rdata.get("duration") or 0
+            if duration > MAX_DURATION_SECONDS:
+                raise MediaError("too_long")
+            if max_seconds and duration > max_seconds:
+                raise MediaError("too_long_enhance")
+
+            vid_id = str(rdata.get("id") or f"reelfetch_{platform}")
+            title = (rdata.get("caption") or vid_id)[:80].strip() or vid_id
+            items = rdata.get("items") or []
+            video_url = rdata.get("download_url") or (items[0].get("download_url") if items else None)
+
+            if fmt == "mp3":
+                music_url = rdata.get("music_url")
+                if music_url:
+                    dest_mp3 = workdir / f"{vid_id}.mp3"
+                    on_progress("downloading", 50)
+                    _download_file(music_url, dest_mp3)
+                    on_progress("processing", 100)
+                    return DownloadResult(path=dest_mp3, title=title, ext="mp3")
+                if not video_url:
+                    raise MediaError("unavailable")
+                raw_mp4 = workdir / f"{vid_id}_raw.mp4"
+                dest_mp3 = workdir / f"{vid_id}.mp3"
+                on_progress("downloading", 40)
+                _download_file(video_url, raw_mp4)
+                on_progress("processing", 85)
+                cmd = ["ffmpeg", "-y", "-i", str(raw_mp4), "-vn", "-b:a", f"{quality}k", str(dest_mp3)]
+                subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                return DownloadResult(path=dest_mp3, title=title, ext="mp3")
+
+            if not video_url:
+                raise MediaError("unavailable")
+            dest_mp4 = workdir / f"{vid_id}.mp4"
+            on_progress("downloading", 50)
+            _download_file(video_url, dest_mp4)
+            on_progress("processing", 100)
+            return DownloadResult(path=dest_mp4, title=title, ext="mp4")
 
     raise MediaError("bot_check")
