@@ -135,11 +135,22 @@ def _base_opts(platform: str = "", use_cookies: bool = True) -> dict:
     return opts
 
 
+def _expand_url(url: str) -> str:
+    """Resolve short links (https://tiktok.com, https://tiktok.com, fb.watch) to full URLs."""
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": BROWSER_UA})
+        with urllib.request.urlopen(req, timeout=12) as resp:
+            return resp.geturl() or url
+    except Exception:
+        return url
+
 def _rapidapi_lookup(url: str) -> Optional[dict]:
     """Fetch direct media links via RapidAPI for TikTok, Instagram, Facebook & X."""
+    import urllib.error
     if not RAPIDAPI_KEY:
         return None
-    enc_url = urllib.parse.quote(url, safe="")
+    full_url = _expand_url(url)
+    enc_url = urllib.parse.quote(full_url, safe="")
     endpoint = f"https://{RAPIDAPI_HOST}/fetch?url={enc_url}"
     req = urllib.request.Request(
         endpoint,
@@ -155,9 +166,13 @@ def _rapidapi_lookup(url: str) -> Optional[dict]:
             data = json.loads(resp.read().decode("utf-8"))
         if data.get("ok") and (data.get("download_url") or data.get("items")):
             return data
+    except urllib.error.HTTPError as exc:
+        err_body = exc.read().decode("utf-8", errors="ignore")
+        log.warning("RapidAPI HTTP %s: %s", exc.code, err_body[:200])
     except Exception as exc:
         log.warning("RapidAPI lookup failed: %s", exc)
     return None
+
 
 def _download_file(direct_url: str, dest: Path) -> None:
     req = urllib.request.Request(direct_url, headers={"User-Agent": BROWSER_UA})
