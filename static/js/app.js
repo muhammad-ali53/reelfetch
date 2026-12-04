@@ -116,13 +116,49 @@
   }
 
   // ---------------------------------------------------------------- flows
-    async function fetchTikTokBrowser(url) {
-    const res = await fetch(`https://tikwm.com{encodeURIComponent(url)}&hd=1`);
-    const body = await res.json();
-    if (body.code !== 0 || !body.data) {
-      throw Object.assign(new Error("Could not fetch this TikTok video. Make sure it's public."), { code: 'unavailable' });
+     async function fetchTikTokBrowser(url) {
+    const clean = url.trim();
+    const endpoints = [
+      async () => {
+        const r = await fetch(`https://tikwm.com{encodeURIComponent(clean)}&hd=1`);
+        const j = await r.json();
+        if (j.code !== 0 || !j.data) throw new Error('tikwm_fail');
+        return j.data;
+      },
+      async () => {
+        const proxy = `https://allorigins.win{encodeURIComponent('https://tikwm.com' + encodeURIComponent(clean) + '&hd=1')}`;
+        const r = await fetch(proxy);
+        const w = await r.json();
+        const j = JSON.parse(w.contents);
+        if (j.code !== 0 || !j.data) throw new Error('proxy_fail');
+        return j.data;
+      },
+      async () => {
+        const r = await fetch(`https://eu.org{encodeURIComponent(clean)}`);
+        const j = await r.json();
+        if (!j.video?.noWatermark) throw new Error('tikly_fail');
+        return {
+          title: j.title || 'TikTok video',
+          cover: j.video.cover || j.video.originCover,
+          duration: 0,
+          author: { nickname: j.author?.name || 'TikTok' },
+          play: j.video.noWatermark,
+          hdplay: j.video.noWatermark,
+          music: j.music?.play_url,
+        };
+      }
+    ];
+
+    let d = null;
+    for (const fn of endpoints) {
+      try {
+        d = await fn();
+        if (d) break;
+      } catch (_) {}
     }
-    const d = body.data;
+    if (!d) {
+      throw Object.assign(new Error("Could not fetch this TikTok video. Try another public link."), { code: 'unavailable' });
+    }
     state.tiktokData = d;
     return {
       title: d.title || 'TikTok video',
@@ -130,9 +166,10 @@
       duration: d.duration || 0,
       uploader: d.author?.nickname || d.author?.unique_id || 'TikTok',
       platform: 'tiktok',
-      url: url,
+      url: clean,
     };
   }
+
 
   async function fetchInfo() {
     const url = el.input.value.trim();
