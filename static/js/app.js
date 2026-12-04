@@ -164,7 +164,8 @@
           } catch (err) {
       el.progressWrap.classList.add('hidden');
       if (err.code === 'direct_url' && err.message) {
-        const directLink = err.message;
+           const sep = err.message.includes('?') ? '&' : '?';
+           const directLink = `${err.message}${sep}title=ReelFetch_Media`;
         const a = Object.assign(document.createElement('a'), {
           href: directLink,
           target: '_blank',
