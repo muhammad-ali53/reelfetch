@@ -163,19 +163,26 @@
       toast('Your download has started.');
           } catch (err) {
       el.progressWrap.classList.add('hidden');
-      if (err.code === 'direct_url' && err.message) {
-           const sep = err.message.includes('?') ? '&' : '?';
-           const directLink = `${err.message}${sep}title=ReelFetch_Media`;
-        const a = Object.assign(document.createElement('a'), {
-          href: directLink,
-          target: '_blank',
-          rel: 'noopener noreferrer',
-          download: 'reelfetch_media'
-        });
-        document.body.append(a);
-        a.click();
-        a.remove();
-        toast('Download started! If blocked, allow popups or click the link.');
+            if (err.code === 'direct_url' && err.message) {
+        const sep = err.message.includes('?') ? '&' : '?';
+        const directLink = `${err.message}${sep}title=ReelFetch_Media`;
+        const ext = state.format === 'mp3' ? 'm4a' : 'mp4';
+        try {
+          toast('Downloading directly to your device…');
+          const r = await fetch(directLink);
+          const blob = await r.blob();
+          const blobUrl = URL.createObjectURL(blob);
+          const a = Object.assign(document.createElement('a'), {
+            href: blobUrl,
+            download: `ReelFetch_Media.${ext}`
+          });
+          document.body.append(a);
+          a.click();
+          a.remove();
+          setTimeout(() => URL.revokeObjectURL(blobUrl), 15000);
+        } catch (_) {
+          window.open(directLink, '_blank', 'noopener,noreferrer');
+        }
         return;
       }
       handleError(err);
