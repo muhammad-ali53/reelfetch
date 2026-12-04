@@ -161,11 +161,20 @@
       const a = Object.assign(document.createElement('a'), { href: job.file_url, download: '' });
       document.body.append(a); a.click(); a.remove();
       toast('Your download has started.');
-        } catch (err) {
+          } catch (err) {
       el.progressWrap.classList.add('hidden');
       if (err.code === 'direct_url' && err.message) {
-        window.open(err.message, '_blank', 'noopener,noreferrer');
-        toast('Your media stream opened in a new tab.');
+        const directLink = err.message;
+        const a = Object.assign(document.createElement('a'), {
+          href: directLink,
+          target: '_blank',
+          rel: 'noopener noreferrer',
+          download: 'reelfetch_media'
+        });
+        document.body.append(a);
+        a.click();
+        a.remove();
+        toast('Download started! If blocked, allow popups or click the link.');
         return;
       }
       handleError(err);
