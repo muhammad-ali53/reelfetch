@@ -252,6 +252,33 @@ class EnhancePayload(UrlPayload):
 
 
 # --------------------------------------------------------------------------- API
+
+@app.get("/api/tiktok-relay", include_in_schema=False)
+def tiktok_relay(url: str):
+    """Lightweight JSON relay for TikTok metadata when browser-side CORS/ISP blocks occur."""
+    import urllib.request, urllib.parse, json
+    clean = (url or "").strip()
+    api_endpoints = [
+        f"https://tikwm.com{urllib.parse.quote(clean)}&hd=1",
+        f"https://tikwm.com{urllib.parse.quote(clean)}&hd=1",
+    ]
+    headers = {
+        "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
+        "Accept": "application/json",
+    }
+    for ep in api_endpoints:
+        try:
+            req = urllib.request.Request(ep, headers=headers)
+            with urllib.request.urlopen(req, timeout=15) as r:
+                data = json.loads(r.read().decode("utf-8"))
+                if data.get("code") == 0 and data.get("data"):
+                    return data["data"]
+        except Exception:
+            continue
+    raise HTTPException(502, {"code": "unavailable", "message": "Could not fetch this TikTok video."})
+
+
+
 @app.post("/api/fetch-info", tags=["api"], summary="Look up video metadata",
           dependencies=[Depends(light_limit)])
 def fetch_info(payload: UrlPayload):
