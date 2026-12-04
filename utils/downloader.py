@@ -116,8 +116,12 @@ def _base_opts() -> dict:
         "no_warnings": True,
         "noplaylist": True,
         "playlist_items": "1",
-        "socket_timeout": 15,
-        "retries": 2,
+        "socket_timeout": 20,
+        "retries": 3,
+        "http_headers": {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+            "Accept-Language": "en-US,en;q=0.9",
+        },
     }
     secret_cookie = Path("/etc/secrets/cookies.txt")
     tmp_cookie = Path("/tmp/cookies.txt")
@@ -125,6 +129,7 @@ def _base_opts() -> dict:
         shutil.copyfile(secret_cookie, tmp_cookie)
         opts["cookiefile"] = str(tmp_cookie)
     return opts
+
 
 
 
