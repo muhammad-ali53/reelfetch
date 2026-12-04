@@ -379,24 +379,31 @@ def download(
                 src = audios[0]["url"] if audios else (formats[0]["url"] if formats else None)
                 if not src:
                     raise MediaError("unavailable")
-                raw_file = workdir / f"{vid_id}_raw.media"
-                dest_mp3 = workdir / f"{vid_id}.mp3"
-                on_progress("downloading", 45)
-                _download_file(src, raw_file)
-                on_progress("processing", 85)
-                cmd = ["ffmpeg", "-y", "-i", str(raw_file), "-vn", "-b:a", f"{quality}k", str(dest_mp3)]
-                subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                return DownloadResult(path=dest_mp3, title=title, ext="mp3")
+                try:
+                    raw_file = workdir / f"{vid_id}_raw.media"
+                    dest_mp3 = workdir / f"{vid_id}.mp3"
+                    on_progress("downloading", 45)
+                    _download_file(src, raw_file)
+                    on_progress("processing", 85)
+                    cmd = ["ffmpeg", "-y", "-i", str(raw_file), "-vn", "-b:a", f"{quality}k", str(dest_mp3)]
+                    subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    return DownloadResult(path=dest_mp3, title=title, ext="mp3")
+                except Exception:
+                    raise MediaError("direct_url", src)
 
             mp4s = [f for f in formats if "mp4" in (f.get("mimeType") or "") and f.get("url")]
             chosen = mp4s[-1]["url"] if mp4s else (formats[0]["url"] if formats else None)
             if not chosen:
                 raise MediaError("unavailable")
-            dest_mp4 = workdir / f"{vid_id}.mp4"
-            on_progress("downloading", 50)
-            _download_file(chosen, dest_mp4)
-            on_progress("processing", 100)
-            return DownloadResult(path=dest_mp4, title=title, ext="mp4")
+            try:
+                dest_mp4 = workdir / f"{vid_id}.mp4"
+                on_progress("downloading", 50)
+                _download_file(chosen, dest_mp4)
+                on_progress("processing", 100)
+                return DownloadResult(path=dest_mp4, title=title, ext="mp4")
+            except Exception:
+                raise MediaError("direct_url", chosen)
+
 
     if platform in ("tiktok", "instagram", "facebook", "x"):
         rdata = _social_rapidapi_lookup(clean)
