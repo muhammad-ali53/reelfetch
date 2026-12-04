@@ -1,17 +1,19 @@
-"""Multi-engine self-healing downloader with RapidAPI fallback for TikTok, Instagram, Facebook & X."""
+"""Multi-engine self-healing downloader with RapidAPI for YouTube, TikTok, Instagram, Facebook & X."""
 from __future__ import annotations
 
 import json
 import logging
 import os
+import re
 import shutil
 import subprocess
+import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Optional
-from urllib.parse import urlparse
+from urllib.parse import urlparse, parse_qs
 
 import yt_dlp
 from yt_dlp.utils import DownloadError, ExtractorError
@@ -21,7 +23,8 @@ log = logging.getLogger("reelfetch.downloader")
 MAX_DURATION_SECONDS = int(os.getenv("MAX_DURATION_SECONDS", "1800"))
 COOKIES_FILE = os.getenv("COOKIES_FILE", "/etc/secrets/cookies.txt")
 RAPIDAPI_KEY = os.getenv("RAPIDAPI_KEY", "").strip()
-RAPIDAPI_HOST = "instagram-downloader-download-instagram-videos-stories1.p.rapidapi.com"
+SOCIAL_RAPIDAPI_HOST = "https://rapidapi.com"
+YT_RAPIDAPI_HOST = "ytstream-download-youtube-videos.p.rapidapi.com"
 
 PLATFORMS = {
     "youtube": ("youtube.com", "youtu.be", "youtube-nocookie.com"),
@@ -116,11 +119,7 @@ def _base_opts(platform: str = "", use_cookies: bool = True) -> dict:
         },
     }
     if platform == "youtube":
-        opts["extractor_args"] = {
-            "youtube": {
-                "player_client": ["android", "ios", "web"],
-            }
-        }
+        opts["extractor_args"] = {"youtube": {"player_client": ["android", "ios", "web"]}}
         if use_cookies:
             cookie_src = Path(COOKIES_FILE) if COOKIES_FILE else Path("/etc/secrets/cookies.txt")
             if not cookie_src.is_file():
@@ -134,9 +133,49 @@ def _base_opts(platform: str = "", use_cookies: bool = True) -> dict:
                     opts["cookiefile"] = str(cookie_src)
     return opts
 
+def _extract_yt_id(url: str) -> Optional[str]:
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").lower()
+    if "youtu.be" in host:
+        vid = parsed.path.lstrip("/").split("/")[0]
+        return vid if vid else None
+    if "/shorts/" in parsed.path:
+        parts = parsed.path.split("/shorts/")
+        return parts[1].split("/")[0].split("?")[0] if len(parts) > 1 else None
+    qs = parse_qs(parsed.query)
+    if "v" in qs and qs["v"]:
+        return qs["v"][0]
+    m = re.search(r"(?:embed|v)/([0-9A-Za-z_-]{11})", parsed.path)
+    return m.group(1) if m else None
+
+def _ytstream_lookup(url: str) -> Optional[dict]:
+    """Fetch YouTube metadata & direct streams via YTStream RapidAPI."""
+    if not RAPIDAPI_KEY:
+        return None
+    vid_id = _extract_yt_id(url)
+    if not vid_id:
+        return None
+    endpoint = f"https://{YT_RAPIDAPI_HOST}/dl?id={urllib.parse.quote(vid_id)}"
+    req = urllib.request.Request(
+        endpoint,
+        headers={
+            "User-Agent": BROWSER_UA,
+            "Accept": "application/json",
+            "x-rapidapi-host": YT_RAPIDAPI_HOST,
+            "x-rapidapi-key": RAPIDAPI_KEY,
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=25) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        if data.get("status") == "OK" and (data.get("formats") or data.get("adaptiveFormats")):
+            data["_vid_id"] = vid_id
+            return data
+    except Exception as exc:
+        log.warning("YTStream lookup failed: %s", exc)
+    return None
 
 def _expand_url(url: str) -> str:
-    """Resolve short links (https://tiktok.com, https://tiktok.com, fb.watch) to full URLs."""
     try:
         req = urllib.request.Request(url, headers={"User-Agent": BROWSER_UA})
         with urllib.request.urlopen(req, timeout=12) as resp:
@@ -144,20 +183,19 @@ def _expand_url(url: str) -> str:
     except Exception:
         return url
 
-def _rapidapi_lookup(url: str) -> Optional[dict]:
-    """Fetch direct media links via RapidAPI for TikTok, Instagram, Facebook & X."""
-    import urllib.error
+def _social_rapidapi_lookup(url: str) -> Optional[dict]:
+    """Fetch TikTok, Instagram, Facebook & X streams via Social RapidAPI."""
     if not RAPIDAPI_KEY:
         return None
     full_url = _expand_url(url)
     enc_url = urllib.parse.quote(full_url, safe="")
-    endpoint = f"https://{RAPIDAPI_HOST}/fetch?url={enc_url}"
+    endpoint = f"https://{SOCIAL_RAPIDAPI_HOST}/fetch?url={enc_url}"
     req = urllib.request.Request(
         endpoint,
         headers={
             "User-Agent": BROWSER_UA,
             "Accept": "application/json",
-            "x-rapidapi-host": RAPIDAPI_HOST,
+            "x-rapidapi-host": SOCIAL_RAPIDAPI_HOST,
             "x-rapidapi-key": RAPIDAPI_KEY,
         },
     )
@@ -168,15 +206,14 @@ def _rapidapi_lookup(url: str) -> Optional[dict]:
             return data
     except urllib.error.HTTPError as exc:
         err_body = exc.read().decode("utf-8", errors="ignore")
-        log.warning("RapidAPI HTTP %s: %s", exc.code, err_body[:200])
+        log.warning("Social RapidAPI HTTP %s: %s", exc.code, err_body[:200])
     except Exception as exc:
-        log.warning("RapidAPI lookup failed: %s", exc)
+        log.warning("Social RapidAPI lookup failed: %s", exc)
     return None
-
 
 def _download_file(direct_url: str, dest: Path) -> None:
     req = urllib.request.Request(direct_url, headers={"User-Agent": BROWSER_UA})
-    with urllib.request.urlopen(req, timeout=60) as resp, open(dest, "wb") as fh:
+    with urllib.request.urlopen(req, timeout=90) as resp, open(dest, "wb") as fh:
         shutil.copyfileobj(resp, fh)
 
 def _first_entry(info: dict) -> Optional[dict]:
@@ -215,8 +252,22 @@ def fetch_info(url: str) -> dict:
             if platform != "youtube" or not use_cookies:
                 break
 
+    if platform == "youtube":
+        ytdata = _ytstream_lookup(clean)
+        if ytdata:
+            thumbs = ytdata.get("thumbnail") or []
+            thumb_url = thumbs[-1].get("url") if thumbs else None
+            return {
+                "title": ytdata.get("title") or "YouTube Video",
+                "thumbnail": thumb_url,
+                "duration": int(ytdata.get("lengthSeconds") or 0),
+                "uploader": ytdata.get("channelTitle") or "YouTube",
+                "platform": "youtube",
+                "url": clean,
+            }
+
     if platform in ("tiktok", "instagram", "facebook", "x"):
-        rdata = _rapidapi_lookup(clean)
+        rdata = _social_rapidapi_lookup(clean)
         if rdata:
             return {
                 "title": (rdata.get("caption") or f"{platform.capitalize()} Video")[:120],
@@ -300,8 +351,46 @@ def download(
             if platform != "youtube" or not use_cookies:
                 break
 
+    if platform == "youtube":
+        ytdata = _ytstream_lookup(clean)
+        if ytdata:
+            duration = int(ytdata.get("lengthSeconds") or 0)
+            if duration > MAX_DURATION_SECONDS:
+                raise MediaError("too_long")
+            if max_seconds and duration > max_seconds:
+                raise MediaError("too_long_enhance")
+
+            vid_id = ytdata["_vid_id"]
+            title = (ytdata.get("title") or vid_id)[:80].strip() or vid_id
+            formats = ytdata.get("formats") or []
+            adaptive = ytdata.get("adaptiveFormats") or []
+
+            if fmt == "mp3":
+                audios = [f for f in adaptive if "audio" in (f.get("mimeType") or "") and f.get("url")]
+                src = audios[0]["url"] if audios else (formats[0]["url"] if formats else None)
+                if not src:
+                    raise MediaError("unavailable")
+                raw_file = workdir / f"{vid_id}_raw.media"
+                dest_mp3 = workdir / f"{vid_id}.mp3"
+                on_progress("downloading", 45)
+                _download_file(src, raw_file)
+                on_progress("processing", 85)
+                cmd = ["ffmpeg", "-y", "-i", str(raw_file), "-vn", "-b:a", f"{quality}k", str(dest_mp3)]
+                subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                return DownloadResult(path=dest_mp3, title=title, ext="mp3")
+
+            mp4s = [f for f in formats if "mp4" in (f.get("mimeType") or "") and f.get("url")]
+            chosen = mp4s[-1]["url"] if mp4s else (formats[0]["url"] if formats else None)
+            if not chosen:
+                raise MediaError("unavailable")
+            dest_mp4 = workdir / f"{vid_id}.mp4"
+            on_progress("downloading", 50)
+            _download_file(chosen, dest_mp4)
+            on_progress("processing", 100)
+            return DownloadResult(path=dest_mp4, title=title, ext="mp4")
+
     if platform in ("tiktok", "instagram", "facebook", "x"):
-        rdata = _rapidapi_lookup(clean)
+        rdata = _social_rapidapi_lookup(clean)
         if rdata:
             duration = rdata.get("duration") or 0
             if duration > MAX_DURATION_SECONDS:
