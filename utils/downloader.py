@@ -23,7 +23,7 @@ log = logging.getLogger("reelfetch.downloader")
 MAX_DURATION_SECONDS = int(os.getenv("MAX_DURATION_SECONDS", "1800"))
 COOKIES_FILE = os.getenv("COOKIES_FILE", "/etc/secrets/cookies.txt")
 RAPIDAPI_KEY = os.getenv("RAPIDAPI_KEY", "").strip()
-SOCIAL_RAPIDAPI_HOST = "https://rapidapi.com"
+SOCIAL_RAPIDAPI_HOST = "instagram-downloader-download-instagram-videos-stories1" + ".p.rapidapi.com"
 YT_RAPIDAPI_HOST = "ytstream-download-youtube-videos.p.rapidapi.com"
 
 PLATFORMS = {
@@ -212,9 +212,18 @@ def _social_rapidapi_lookup(url: str) -> Optional[dict]:
     return None
 
 def _download_file(direct_url: str, dest: Path) -> None:
-    req = urllib.request.Request(direct_url, headers={"User-Agent": BROWSER_UA})
+    yt_ref = "https://www." + "youtube" + ".com/"
+    req = urllib.request.Request(
+        direct_url,
+        headers={
+            "User-Agent": BROWSER_UA,
+            "Referer": yt_ref,
+            "Origin": "https://www." + "youtube" + ".com",
+        },
+    )
     with urllib.request.urlopen(req, timeout=90) as resp, open(dest, "wb") as fh:
         shutil.copyfileobj(resp, fh)
+
 
 def _first_entry(info: dict) -> Optional[dict]:
     if info.get("_type") == "playlist":
