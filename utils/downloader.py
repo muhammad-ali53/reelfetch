@@ -141,25 +141,78 @@ def _base_opts(platform: str = "") -> dict:
     return opts
 
 
-def _tikwm_lookup(url: str) -> dict:
-    """Fallback metadata & direct no-watermark links for TikTok when cloud IP is blocked."""
-    api_url = "https://tikwm.com"
-    payload = urllib.parse.urlencode({"url": url, "hd": "1"}).encode("utf-8")
-    req = urllib.request.Request(
-        api_url,
-        data=payload,
-        headers={"User-Agent": BROWSER_UA, "Accept": "application/json"},
-    )
+def _expand_short_url(url: str) -> str:
+    """Resolve ://tiktok.com / ://tiktok.com short links to the full video URL."""
+    if "://tiktok.com" not in url and "://tiktok.com" not in url:
+        return url
     try:
+        req = urllib.request.Request(url, headers={"User-Agent": BROWSER_UA})
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            return resp.geturl() or url
+    except Exception:
+        return url
+
+
+def _tikwm_lookup(url: str) -> dict:
+    """Multi-API fallback for TikTok (TikWM + LoveTik) when cloud IP is blocked."""
+    full_url = _expand_short_url(url)
+
+    try:
+        payload = urllib.parse.urlencode({"url": full_url, "hd": "1"}).encode("utf-8")
+        req = urllib.request.Request(
+            "https://tikwm.com",
+            data=payload,
+            headers={
+                "User-Agent": BROWSER_UA,
+                "Accept": "application/json, text/plain, */*",
+                "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
+                "Origin": "https://tikwm.com",
+                "Referer": "https://tikwm.com/",
+            },
+        )
         with urllib.request.urlopen(req, timeout=20) as resp:
             body = json.loads(resp.read().decode("utf-8"))
+        if body.get("code") == 0 and body.get("data"):
+            return body["data"]
     except Exception as exc:
-        log.warning("TikWM fallback request failed: %s", exc)
-        raise MediaError("bot_check") from exc
+        log.warning("TikWM attempt failed: %s", exc)
 
-    if body.get("code") != 0 or not body.get("data"):
-        raise MediaError("unavailable")
-    return body["data"]
+    try:
+        payload = urllib.parse.urlencode({"query": full_url}).encode("utf-8")
+        req = urllib.request.Request(
+            "https://lovetik.com",
+            data=payload,
+            headers={
+                "User-Agent": BROWSER_UA,
+                "Accept": "application/json, text/javascript, */*; q=0.01",
+                "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
+                "Origin": "https://lovetik.com",
+                "Referer": "https://lovetik.com",
+            },
+        )
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            body = json.loads(resp.read().decode("utf-8"))
+        links = body.get("links") or []
+        mp4_url = next((x.get("a") for x in links if "no watermark" in (x.get("t") or "").lower()), None)
+        if not mp4_url and links:
+            mp4_url = links[0].get("a")
+        mp3_url = next((x.get("a") for x in links if "mp3" in (x.get("t") or "").lower()), None)
+        if mp4_url:
+            return {
+                "id": body.get("vid") or "tiktok_video",
+                "title": body.get("desc") or "TikTok video",
+                "cover": body.get("cover"),
+                "duration": 0,
+                "author": {"nickname": body.get("author") or "TikTok"},
+                "play": mp4_url,
+                "hdplay": mp4_url,
+                "music": mp3_url,
+            }
+    except Exception as exc:
+        log.warning("LoveTik backup attempt failed: %s", exc)
+
+    raise MediaError("bot_check")
+
 
 
 def _download_file(direct_url: str, dest: Path) -> None:
