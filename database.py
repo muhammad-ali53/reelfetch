@@ -33,7 +33,7 @@ log = logging.getLogger("alitools.db")
 DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
 if DATABASE_URL.startswith("postgres://"):  # Heroku/Render style -> what psycopg2 expects
     DATABASE_URL = "postgresql://" + DATABASE_URL[len("postgres://"):]
-SQLITE_PATH = os.getenv("SQLITE_PATH", str(Path(__file__).resolve().parent / "alitools.db"))
+SQLITE_PATH = os.getenv("SQLITE_PATH", "/tmp/alitools.db")
 
 USE_PG = False  # set by init_db() after a successful connection test
 
