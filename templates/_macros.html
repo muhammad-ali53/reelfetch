@@ -1,0 +1,86 @@
+{# Shared template pieces. Import with: {% from "_macros.html" import ad, tool_card, faq_block, media_widget with context %} #}
+
+{# Adsterra slot. Renders nothing when the slot has no snippet. The box is display:none until app.js sees an ad iframe/image inside it. #}
+{% macro ad(slot) %}{% if ads.get(slot) %}<div class="ad-box" data-ad-slot="{{ slot }}" aria-label="Advertisement">{{ ads[slot]|safe }}</div>{% endif %}{% endmacro %}
+
+{% macro tool_card(t) %}
+<a href="/{{ t.slug }}" class="glass-card group flex items-start gap-3 p-4 transition hover:-translate-y-0.5">
+  <span class="grid h-11 w-11 shrink-0 place-items-center rounded-xl [&>svg]:h-6 [&>svg]:w-6" style="background:{{ t.color }}1f;color:{{ t.color }}">{{ t.svg|safe }}</span>
+  <span class="min-w-0">
+    <span class="block font-bold leading-tight group-hover:text-coral">{{ t.name }}</span>
+    <span class="mt-1 inline-block rounded-full bg-black/5 px-2 py-0.5 text-[11px] font-semibold dark:bg-white/10">{{ t.badge }}</span>
+  </span>
+</a>
+{% endmacro %}
+
+{# Accepts tool FAQs ({q, a} dicts) and homepage FAQs ((q, a) tuples). #}
+{% macro faq_block(faqs) %}
+<div class="space-y-3">
+  {% for f in faqs %}{% set q = f.q if f is mapping else f[0] %}{% set a = f.a if f is mapping else f[1] %}
+  <details class="faq glass-card px-5 py-4">
+    <summary class="cursor-pointer list-none font-semibold">{{ q }}</summary>
+    <p class="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-300">{{ a }}</p>
+  </details>
+  {% endfor %}
+</div>
+{% endmacro %}
+
+{# Downloader workspace used by every video tool. app.js reads data-engine: media | mp3 | enhance | tags #}
+{% macro media_widget(engine) %}
+<div id="media-tool" data-engine="{{ engine }}" class="glass-card p-3 sm:p-5">
+  <form id="fetch-form" novalidate>
+    <label for="url-input" class="sr-only">Video link</label>
+    <div class="flex flex-col gap-2 sm:flex-row">
+      <div class="relative flex-1">
+        <input id="url-input" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="Paste a video link here" class="input h-14 w-full pr-28 text-base">
+        <div class="absolute right-2 top-1/2 flex -translate-y-1/2 gap-1">
+          <button id="clear-btn" type="button" class="hidden h-10 rounded-xl px-3 text-sm font-semibold text-slate-500 hover:bg-black/5 dark:hover:bg-white/10">Clear</button>
+          <button id="paste-btn" type="button" class="h-10 rounded-xl bg-slate-900/90 px-3 text-sm font-semibold text-white dark:bg-white/15">Paste</button>
+        </div>
+      </div>
+      <button id="fetch-btn" type="submit" class="btn-primary h-14 sm:w-40" data-smartlink>Get video</button>
+    </div>
+  </form>
+
+  <div id="preview" class="mt-4 hidden overflow-hidden rounded-2xl border border-black/5 dark:border-white/10" aria-live="polite">
+    <div class="grid sm:grid-cols-[240px_1fr]">
+      <div class="relative bg-black/10">
+        <img id="thumb" alt="Video thumbnail" referrerpolicy="no-referrer" class="aspect-video h-full w-full object-cover">
+        <span id="duration" class="absolute bottom-2 right-2 rounded-md bg-black/75 px-2 py-0.5 text-xs font-semibold text-white"></span>
+      </div>
+      <div class="p-4">
+        <span id="platform-badge" class="inline-flex items-center gap-1.5 rounded-full bg-black/5 px-2.5 py-1 text-xs font-semibold dark:bg-white/10"></span>
+        <h2 id="title" class="line-clamp-2 mt-2 text-lg font-bold leading-snug"></h2>
+        <p id="uploader" class="text-sm text-slate-500 dark:text-slate-400"></p>
+      </div>
+    </div>
+
+    {% if engine == 'tags' %}
+    <div id="tags-box" class="border-t border-black/5 p-4 dark:border-white/10">
+      <div class="mb-2 flex items-center justify-between"><span class="font-semibold">Public tags</span><button id="copy-tags" type="button" class="rounded-lg bg-black/5 px-3 py-1.5 text-sm font-semibold dark:bg-white/10">Copy all</button></div>
+      <div id="tags-list" class="flex flex-wrap gap-2"></div>
+    </div>
+    {% else %}
+    <div class="grid gap-4 border-t border-black/5 p-4 dark:border-white/10 sm:grid-cols-2">
+      {% if engine == 'media' %}
+      <div><span class="mb-1.5 block text-sm font-semibold">Format</span>
+        <div class="seg"><button type="button" data-format="mp4" class="is-active">Video MP4</button><button type="button" data-format="mp3">Audio MP3</button></div></div>
+      {% endif %}
+      <div><label for="quality" class="mb-1.5 block text-sm font-semibold">Quality</label><select id="quality" class="input h-11 w-full"></select></div>
+      {% if engine == 'enhance' %}
+      <div><label for="enhance-target" class="mb-1.5 block text-sm font-semibold">Enhance to</label>
+        <select id="enhance-target" class="input h-11 w-full"><option value="2k">2K (1440p), faster</option><option value="4k">4K (2160p), needs more memory</option></select></div>
+      {% endif %}
+    </div>
+    <div class="p-4 pt-0">
+      <button id="download-btn" type="button" class="btn-primary h-14 w-full" data-smartlink>Download</button>
+      <div id="progress-wrap" class="mt-4 hidden" role="status" aria-live="polite">
+        <div class="mb-1 flex justify-between text-sm font-medium"><span id="progress-label">Starting…</span><span id="progress-pct">0%</span></div>
+        <div class="h-3 overflow-hidden rounded-full bg-black/10 dark:bg-white/10"><div id="progress-bar" class="progress-bar h-full w-0 rounded-full"></div></div>
+      </div>
+    </div>
+    {% endif %}
+  </div>
+  <p class="mt-3 text-center text-xs text-slate-500 dark:text-slate-400">Guests: {{ auth_options.guest_limit }} free downloads a day · Free account: {{ auth_options.free_limit }} · Pro: unlimited. Only download content you own or have permission to save.</p>
+</div>
+{% endmacro %}

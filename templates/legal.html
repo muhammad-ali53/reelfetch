@@ -1,75 +1,45 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{{ title }} – ReelFetch</title>
-  <meta name="description" content="{{ title }} for ReelFetch, the free video downloader and MP3 converter.">
-  <link rel="canonical" href="{{ site_url }}/{{ page }}">
-  <link rel="icon" href="/static/icons/favicon.svg" type="image/svg+xml">
-  <script>
-    (function () { try { var s = localStorage.getItem('rf-theme');
-      var d = s ? s === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches;
-      document.documentElement.classList.toggle('dark', d); } catch (e) {} })();
-  </script>
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script>tailwind.config = { darkMode: 'class', theme: { extend: { fontFamily: { sans: ['Outfit', 'ui-sans-serif', 'system-ui', 'sans-serif'] }, colors: { ink: '#0f1020', coral: '#ff4d6d' } } } };</script>
-  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/css/style.css">
-</head>
-<body class="font-sans antialiased bg-[#f5f4fa] text-slate-800 dark:bg-ink dark:text-slate-100 min-h-screen">
-  <div class="bg-blobs" aria-hidden="true"></div>
-  <header class="glass border-b border-black/5 dark:border-white/10">
-    <div class="mx-auto flex max-w-3xl items-center justify-between px-4 py-3">
-      <a href="/" class="flex items-center gap-2 text-xl font-extrabold"><img src="/static/icons/favicon.svg" alt="" width="32" height="32">Reel<span class="text-coral">Fetch</span></a>
-      <a href="/" class="text-sm font-semibold hover:text-coral">Back to downloader</a>
-    </div>
-  </header>
+{% extends "base.html" %}
+{% block content %}
+<div class="mx-auto max-w-3xl px-4 py-10">
+  <article class="glass-card p-6 sm:p-8 [&_h2]:mt-6 [&_h2]:text-lg [&_h2]:font-bold [&_p]:mt-2 [&_p]:leading-relaxed [&_p]:text-slate-600 dark:[&_p]:text-slate-300">
+    <h1 class="text-3xl font-extrabold">{{ title }}</h1>
+    <p class="mt-1 text-sm text-slate-500">Last updated: {{ updated }}</p>
 
-  <main class="mx-auto max-w-3xl px-4 py-10">
-    <article class="glass-card prose-legal p-6 sm:p-8">
-      <h1 class="text-3xl font-extrabold">{{ title }}</h1>
-      <p class="mt-1 text-sm text-slate-500">Last updated: {{ updated }}</p>
+    {% if page == "privacy" %}
+    <h2>What we collect</h2>
+    <p>Browsing {{ SITE_NAME }} needs no account. If you sign up we store your e-mail, display name, optional avatar, plan and a daily usage counter. Passwords are stored only as salted hashes. If you use Google sign-in we receive your name, e-mail and profile picture from Google.</p>
+    <h2>Your files</h2>
+    <p>Image, QR code, passport photo and text tools run entirely in your browser and your files are never uploaded. For video downloads, links are sent to our server, the processed file is delivered to you and then deleted; unclaimed files are removed within minutes.</p>
+    <h2>Cookies and storage</h2>
+    <p>We use a signed, HTTP-only cookie to keep you logged in and your browser's local storage for your light or dark theme. Advertising partners such as Adsterra may set their own cookies on pages that show ads; see their policies for opt-out options.</p>
+    <h2>E-mail and security</h2>
+    <p>We send verification codes by e-mail to confirm accounts. IP addresses are held in server memory for rate limiting and may appear in hosting logs for abuse prevention. We do not sell personal data.</p>
+    <h2>Your choices</h2>
+    <p>You can edit your profile and change your password at any time. To delete your account, contact us from the e-mail you registered with.</p>
 
-      {% if page == "privacy" %}
-      <h2>What we collect</h2>
-      <p>ReelFetch has no accounts. The links you paste are used only to fetch and process the video you asked for. We do not sell personal data.</p>
-      <h2>Files and links</h2>
-      <p>Processed files are stored temporarily on our server and deleted as soon as your download finishes. Files that are never downloaded are removed automatically within minutes.</p>
-      <h2>Technical data</h2>
-      <p>Your IP address is held in server memory for rate limiting and may appear in standard hosting logs for security and abuse prevention.</p>
-      <h2>Cookies and storage</h2>
-      <p>We save your light or dark mode choice in your browser's local storage. Advertising partners such as Adsterra or Monetag may set their own cookies when ads are shown; see their policies for details and opt-out options.</p>
-      <h2>Contact</h2>
-      <p>Questions about privacy: privacy@your-domain.com</p>
+    {% elif page == "terms" %}
+    <h2>Using {{ SITE_NAME }}</h2>
+    <p>{{ SITE_NAME }}, built by {{ CREATOR_NAME }}, is provided "as is" for lawful, personal use. By creating an account or using the tools you agree to these terms.</p>
+    <h2>Your responsibility</h2>
+    <p>You are responsible for what you download or create. Only save videos you own, that are in the public domain, or that you have permission to copy. Passport and ID photos must be checked against your country's official requirements before submitting.</p>
+    <h2>Accounts, plans and limits</h2>
+    <p>Free accounts have a daily limit on video downloads. Pro access is granted manually and may change. We may suspend accounts that abuse the service, share access, or attempt to bypass limits.</p>
+    <h2>Prohibited use</h2>
+    <p>No infringing, harassing or illegal use; no scraping, overloading or probing of the service; no reselling of access.</p>
+    <h2>No affiliation</h2>
+    <p>{{ SITE_NAME }} is not affiliated with YouTube, TikTok, Instagram, Facebook, X, Pinterest or Google. Trademarks belong to their owners.</p>
+    <h2>Liability</h2>
+    <p>We don't guarantee availability or that every link will work. To the extent permitted by law we are not liable for losses arising from use of the service.</p>
 
-      {% elif page == "terms" %}
-      <h2>Using the service</h2>
-      <p>ReelFetch is provided free and "as is". You may use it for personal, lawful purposes only.</p>
-      <h2>Your responsibility</h2>
-      <p>You are responsible for the content you download. Only save videos you own, that are in the public domain, or that you have permission or a legal right to copy. Do not use ReelFetch to infringe copyright, to harass others, or to bypass paid or private content.</p>
-      <h2>Prohibited use</h2>
-      <p>Automated scraping, attempts to overload or probe the service, and reselling access are not allowed. We may block abusive traffic without notice.</p>
-      <h2>No affiliation</h2>
-      <p>ReelFetch is not affiliated with YouTube, TikTok, Instagram, Facebook, X or their owners. Trademarks belong to their respective owners.</p>
-      <h2>Liability</h2>
-      <p>We do not guarantee availability or that every link will work. To the extent permitted by law, we are not liable for any loss arising from use of the service.</p>
-
-      {% else %}
-      <h2>We do not host content</h2>
-      <p>ReelFetch does not host, upload or index videos. Our tool processes a link you provide, delivers the result to you, then deletes it. All content belongs to its respective owners.</p>
-      <h2>Reporting infringement</h2>
-      <p>If you believe the service is being used to infringe your copyright, send a notice to dmca@your-domain.com containing: (1) your name and contact details; (2) a description of the copyrighted work; (3) the URL of the material; (4) a statement that you have a good-faith belief the use is not authorized; and (5) a statement, under penalty of perjury, that the information is accurate and that you are the owner or authorized to act for the owner.</p>
-      <p>We review valid notices promptly and may block the URLs concerned from being processed.</p>
-      <h2>Fair use</h2>
-      <p>Users are solely responsible for ensuring their use of downloaded material complies with copyright law in their country.</p>
-      {% endif %}
-    </article>
-  </main>
-  <footer class="pb-10 text-center text-sm text-slate-500">
-    <a href="/privacy" class="mx-2 hover:text-coral">Privacy Policy</a>
-    <a href="/terms" class="mx-2 hover:text-coral">Terms of Service</a>
-    <a href="/dmca" class="mx-2 hover:text-coral">DMCA</a>
-  </footer>
-</body>
-</html>
+    {% else %}
+    <h2>We do not host content</h2>
+    <p>{{ SITE_NAME }} does not host, upload or index videos. Our tools process a link you provide, deliver the result to you and delete it. All content belongs to its respective owners.</p>
+    <h2>Reporting infringement</h2>
+    <p>If you believe the service is being used to infringe your copyright, send a notice containing: (1) your name and contact details; (2) a description of the copyrighted work; (3) the URL of the material; (4) a statement that you believe in good faith the use is not authorized; and (5) a statement, under penalty of perjury, that your information is accurate and that you own or are authorized to act for the owner. Contact the site owner through the details published on this website.</p>
+    <p>We review valid notices promptly and may block the URLs concerned from being processed.</p>
+    <h2>Fair use</h2>
+    <p>Users are solely responsible for making sure their use of downloaded material complies with copyright law in their country.</p>
+    {% endif %}
+  </article>
+</div>
+{% endblock %}

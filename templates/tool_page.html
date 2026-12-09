@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% from "_macros.html" import ad, tool_card, faq_block, media_widget with context %}
+{% block content %}
+<div class="mx-auto max-w-6xl px-4">{{ ad('top_banner') }}</div>
+
+<div class="mx-auto grid max-w-6xl gap-8 px-4 pb-10 pt-6 {{ 'lg:grid-cols-[minmax(0,1fr)_300px]' if ads.get('sidebar_banner') }}">
+  <div class="min-w-0">
+    <!-- Hero: this tool's own logo and name -->
+    <section class="flex flex-col items-center gap-4 text-center sm:flex-row sm:text-left" aria-labelledby="tool-title">
+      <span class="grid h-20 w-20 shrink-0 place-items-center rounded-3xl [&>svg]:h-10 [&>svg]:w-10" style="background:{{ tool.color }}1f;color:{{ tool.color }}">{{ tool.svg|safe }}</span>
+      <div>
+        <span class="inline-block rounded-full px-3 py-1 text-xs font-bold text-white" style="background:{{ tool.color }}">{{ tool.badge }}</span>
+        <h1 id="tool-title" class="mt-2 text-3xl font-extrabold leading-tight tracking-tight sm:text-4xl">{{ tool.name }}</h1>
+        <p class="mt-2 max-w-2xl text-slate-600 dark:text-slate-300">{{ tool.intro }}</p>
+      </div>
+    </section>
+
+    <!-- Interactive workspace -->
+    <section class="mt-6" aria-label="{{ tool.name }} workspace">
+      {% if tool.engine in ('media', 'mp3', 'enhance', 'tags') %}
+        {{ media_widget(tool.engine) }}
+      {% else %}
+        <div id="client-tool" data-engine="{{ tool.engine }}" class="glass-card p-4 sm:p-6"><noscript>This tool needs JavaScript enabled.</noscript></div>
+      {% endif %}
+    </section>
+
+    {{ ad('middle_banner') }}
+
+    <section class="mt-10" aria-labelledby="guide-title">
+      <h2 id="guide-title" class="text-2xl font-bold">How to use the {{ tool.name }}</h2>
+      <ol class="mt-4 space-y-3">
+        {% for s in tool.steps %}
+        <li class="glass-card flex gap-4 p-4"><span class="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-coral font-bold text-white">{{ loop.index }}</span><span class="pt-1">{{ s }}</span></li>
+        {% endfor %}
+      </ol>
+    </section>
+
+    <section class="mt-10" aria-labelledby="faq-title">
+      <h2 id="faq-title" class="mb-4 text-2xl font-bold">{{ tool.name }} FAQ</h2>
+      {{ faq_block(faqs) }}
+    </section>
+
+    <section class="mt-10" aria-labelledby="related-title">
+      <h2 id="related-title" class="text-2xl font-bold">Related tools</h2>
+      <div class="mt-4 grid gap-3 sm:grid-cols-2">{% for t in related %}{{ tool_card(t) }}{% endfor %}</div>
+    </section>
+
+    <section class="mt-10" aria-labelledby="read-title">
+      <h2 id="read-title" class="text-2xl font-bold">Related reading</h2>
+      <ul class="mt-3 space-y-2">{% for p in posts %}<li><a class="inline-link" href="/blog/{{ p.slug }}" data-smartlink>{{ p.title }}</a></li>{% endfor %}</ul>
+    </section>
+  </div>
+
+  {% if ads.get('sidebar_banner') %}<aside class="lg:sticky lg:top-24 lg:self-start" aria-label="Sidebar">{{ ad('sidebar_banner') }}</aside>{% endif %}
+</div>
+{% endblock %}
+
+{% block scripts %}{% if tool.engine not in ('media', 'mp3', 'enhance', 'tags') %}<script src="/static/js/client_tools.js" defer></script>{% endif %}{% endblock %}

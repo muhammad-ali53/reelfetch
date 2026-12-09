@@ -1,304 +1,55 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>ReelFetch – Free Video Downloader for YouTube, TikTok, Instagram, Facebook &amp; X | MP3 &amp; 4K</title>
-  <meta name="description" content="ReelFetch downloads videos from YouTube, TikTok (no watermark), Instagram, Facebook and X. Convert any link to MP3 or sharpen short clips to 2K/4K. Free, fast, no sign-up.">
-  <meta name="keywords" content="video downloader, tiktok no watermark, instagram reels downloader, youtube to mp3, facebook video download, twitter video downloader, 4k video enhancer">
-  <meta name="google-site-verification" content="rtwY7Wv-n8ZBhXKG6PQgF2Njv8fr-y1B8pr9folGw7c" />
-  <meta name="theme-color" content="#0f1020">
-  <link rel="canonical" href="{{ site_url }}/">
-  <link rel="icon" href="/static/icons/favicon.svg" type="image/svg+xml">
+{% extends "base.html" %}
+{% from "_macros.html" import ad, tool_card, faq_block with context %}
+{% block content %}
+<div class="mx-auto max-w-6xl px-4">{{ ad('top_banner') }}</div>
 
-  <meta property="og:type" content="website">
-  <meta property="og:site_name" content="ReelFetch">
-  <meta property="og:title" content="ReelFetch – Free Video Downloader &amp; MP3 Converter">
-  <meta property="og:description" content="Paste a link from YouTube, TikTok, Instagram, Facebook or X. Download MP4, convert to MP3, or sharpen to 2K/4K.">
-  <meta property="og:url" content="{{ site_url }}/">
-  <meta property="og:image" content="{{ site_url }}/static/icons/og-image.png">
-  <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="ReelFetch – Free Video Downloader &amp; MP3 Converter">
-  <meta name="twitter:description" content="Download, convert and enhance videos from the five biggest social platforms.">
-  <meta name="twitter:image" content="{{ site_url }}/static/icons/og-image.png">
+<section class="mx-auto max-w-6xl px-4 pb-6 pt-8 text-center" aria-labelledby="hero-title">
+  <p class="mx-auto inline-block rounded-full bg-violet/10 px-3 py-1 text-xs font-bold text-violet">19 free tools · no install</p>
+  <h1 id="hero-title" class="mx-auto mt-4 max-w-3xl text-4xl font-extrabold leading-[1.05] tracking-tight sm:text-6xl">Every creator tool you need, in one place.</h1>
+  <p class="mx-auto mt-4 max-w-xl text-lg text-slate-600 dark:text-slate-300">Download videos, convert to MP3, make passport photos, remove backgrounds and more. Image tools run privately in your browser.</p>
 
-  <script type="application/ld+json">{{ jsonld|safe }}</script>
-
-  <script>
-    // Apply the saved theme before first paint to avoid a light flash.
-    (function () {
-      try {
-        var saved = localStorage.getItem('rf-theme');
-        var dark = saved ? saved === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches;
-        document.documentElement.classList.toggle('dark', dark);
-      } catch (e) {}
-    })();
-  </script>
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script>
-    tailwind.config = {
-      darkMode: 'class',
-      theme: { extend: {
-        fontFamily: { sans: ['Outfit', 'ui-sans-serif', 'system-ui', 'sans-serif'] },
-        colors: { ink: '#0f1020', coral: '#ff4d6d', violet: '#7c5cff' }
-      } }
-    };
-  </script>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/css/style.css">
-</head>
-
-<body class="font-sans antialiased bg-[#f5f4fa] text-slate-800 dark:bg-ink dark:text-slate-100 min-h-screen">
-  <!-- Inline SVG sprite: crisp, cacheable platform icons -->
-  <svg xmlns="http://www.w3.org/2000/svg" class="hidden" aria-hidden="true">
-    <symbol id="i-youtube" viewBox="0 0 24 24"><path d="M21.6 7.2a2.5 2.5 0 0 0-1.8-1.8C18.2 5 12 5 12 5s-6.2 0-7.8.4A2.5 2.5 0 0 0 2.4 7.2C2 8.8 2 12 2 12s0 3.2.4 4.8a2.5 2.5 0 0 0 1.8 1.8C5.8 19 12 19 12 19s6.2 0 7.8-.4a2.5 2.5 0 0 0 1.8-1.8c.4-1.6.4-4.8.4-4.8s0-3.2-.4-4.8zM10 15V9l5.2 3z"/></symbol>
-    <symbol id="i-tiktok" viewBox="0 0 24 24"><path d="M16.6 5.8A4.3 4.3 0 0 1 15.5 3h-3.1v12.4a2.6 2.6 0 1 1-2.6-2.6c.3 0 .5 0 .8.1V9.7a5.7 5.7 0 1 0 4.9 5.7V9.2a7.4 7.4 0 0 0 4.3 1.4V7.5a4.3 4.3 0 0 1-3.2-1.7z"/></symbol>
-    <symbol id="i-instagram" viewBox="0 0 24 24"><path d="M12 7.4A4.6 4.6 0 1 0 12 16.6 4.6 4.6 0 0 0 12 7.4zm0 7.6a3 3 0 1 1 0-6 3 3 0 0 1 0 6zm5-7.8a1.1 1.1 0 1 0 0 2.2 1.1 1.1 0 0 0 0-2.2zM16 2H8a6 6 0 0 0-6 6v8a6 6 0 0 0 6 6h8a6 6 0 0 0 6-6V8a6 6 0 0 0-6-6zm4.4 14a4.4 4.4 0 0 1-4.4 4.4H8A4.4 4.4 0 0 1 3.6 16V8A4.4 4.4 0 0 1 8 3.6h8A4.4 4.4 0 0 1 20.4 8z"/></symbol>
-    <symbol id="i-facebook" viewBox="0 0 24 24"><path d="M13.5 21v-7.5h2.5l.4-3h-2.9V8.7c0-.9.3-1.4 1.5-1.4h1.5V4.6c-.3 0-1.2-.1-2.2-.1-2.2 0-3.7 1.3-3.7 3.8v2.2H8v3h2.6V21z"/></symbol>
-    <symbol id="i-x" viewBox="0 0 24 24"><path d="M18.2 3h3.1l-6.8 7.7L22.5 21h-6.3l-4.9-6.4L5.7 21H2.6l7.3-8.3L2 3h6.4l4.4 5.9zm-1.1 16.2h1.7L7.4 4.7H5.6z"/></symbol>
-  </svg>
-
-  <div class="bg-blobs" aria-hidden="true"></div>
-
-  <header class="sticky top-0 z-30 glass border-b border-black/5 dark:border-white/10">
-    <div class="mx-auto flex max-w-6xl items-center justify-between px-4 py-3">
-      <a href="/" class="flex items-center gap-2 text-xl font-extrabold tracking-tight">
-        <img src="/static/icons/favicon.svg" alt="" width="32" height="32">
-        <span>Reel<span class="text-coral">Fetch</span></span>
-      </a>
-      <nav class="flex items-center gap-1 text-sm font-medium" aria-label="Main">
-        <a href="#how" class="hidden rounded-lg px-3 py-2 hover:bg-black/5 dark:hover:bg-white/10 sm:inline">How it works</a>
-        <a href="#faq" class="hidden rounded-lg px-3 py-2 hover:bg-black/5 dark:hover:bg-white/10 sm:inline">FAQ</a>
-        <button id="theme-toggle" type="button" aria-label="Toggle dark mode"
-                class="ml-1 grid h-10 w-10 place-items-center rounded-xl hover:bg-black/5 dark:hover:bg-white/10">
-          <svg class="h-5 w-5 dark:hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
-          <svg class="hidden h-5 w-5 dark:block" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4m11.4-11.4 1.4-1.4"/></svg>
-        </button>
-      </nav>
+  <!-- Quick downloader: app.js detects the platform and opens the matching tool page with the link filled in -->
+  <form id="quick-form" class="glass-card mx-auto mt-8 max-w-2xl p-3" novalidate>
+    <label for="quick-input" class="sr-only">Video link</label>
+    <div class="flex flex-col gap-2 sm:flex-row">
+      <input id="quick-input" type="text" inputmode="url" autocomplete="off" placeholder="Paste a TikTok, YouTube, Instagram, Facebook, X or Pinterest link" class="input h-14 flex-1 text-base">
+      <button type="submit" class="btn-primary h-14 sm:w-40" data-smartlink>Download</button>
     </div>
-  </header>
+    <p id="quick-msg" class="form-msg err text-left"></p>
+  </form>
+  <ul class="mt-4 flex flex-wrap justify-center gap-2 text-sm font-semibold">
+    {% for c in categories if c.name == 'Video Tools' %}{% for t in c.tools %}
+    <li><a class="chip [&>svg]:h-4 [&>svg]:w-4" href="/{{ t.slug }}" style="color:{{ t.color }}">{{ t.svg|safe }}<span class="text-slate-700 dark:text-slate-200">{{ t.platform }}</span></a></li>
+    {% endfor %}{% endfor %}
+  </ul>
+</section>
 
-  <!-- AD SLOT 1: header banner (728x90 desktop / 320x50 mobile). Paste Adsterra or Monetag code inside. -->
-  <div class="mx-auto mt-4 max-w-6xl px-4">
-    <div class="ad-slot" data-slot="header-banner" style="min-height:90px">
-      <script>
-  atOptions = {
-    'key' : 'b8b28ac8823ac5993ce3c0c4bab6ae4f',
-    'format' : 'iframe',
-    'height' : 90,
-    'width' : 728,
-    'params' : {}
-  };
-</script>
-<script data-cfasync="false" src="https://bicea.org/22/b8b28ac8823ac5993ce3c0c4bab6ae4f"></script>
-    </div>
+<section class="mx-auto max-w-6xl px-4 py-8" aria-labelledby="tools-title">
+  <h2 id="tools-title" class="text-2xl font-bold">All tools</h2>
+  {% for c in categories %}
+  <div id="{{ c.anchor }}" class="mt-8 scroll-mt-24">
+    <h3 class="text-lg font-bold">{{ c.name }}</h3>
+    <p class="text-sm text-slate-500 dark:text-slate-400">{{ c.blurb }}</p>
+    <div class="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{% for t in c.tools %}{{ tool_card(t) }}{% endfor %}</div>
   </div>
+  {% if loop.index == 2 %}{{ ad('middle_banner') }}{% endif %}
+  {% endfor %}
+</section>
 
-  <main class="mx-auto grid max-w-6xl gap-8 px-4 pb-16 pt-8 lg:grid-cols-[minmax(0,1fr)_300px]">
-    <div class="min-w-0">
-      <section class="text-center lg:text-left" aria-labelledby="hero-title">
-        <h1 id="hero-title" class="text-4xl font-extrabold leading-[1.05] tracking-tight sm:text-5xl">
-          Save any reel, clip or song<br class="hidden sm:block"> from a single link.
-        </h1>
-        <p class="mt-4 max-w-xl text-lg text-slate-600 dark:text-slate-300 lg:max-w-lg">
-          Download MP4 in up to 1080p, pull a 320 kbps MP3, or sharpen a short clip to 2K or 4K. No account, no watermark from us.
-        </p>
-      </section>
-
-      <section class="mt-8" aria-label="Download tool">
-        <form id="fetch-form" class="glass-card p-3 sm:p-4" novalidate>
-          <label for="url-input" class="sr-only">Video link</label>
-          <div class="flex flex-col gap-2 sm:flex-row">
-            <div class="relative flex-1">
-              <input id="url-input" type="text" inputmode="url" autocomplete="off" spellcheck="false"
-                     placeholder="Paste a YouTube, TikTok, Instagram, Facebook or X link"
-                     class="h-14 w-full rounded-2xl border border-black/10 bg-white/70 pl-4 pr-24 text-base outline-none transition focus:border-coral focus:ring-4 focus:ring-coral/20 dark:border-white/10 dark:bg-white/5">
-              <div class="absolute right-2 top-1/2 flex -translate-y-1/2 gap-1">
-                <button id="clear-btn" type="button" class="hidden h-10 rounded-xl px-3 text-sm font-semibold text-slate-500 hover:bg-black/5 dark:hover:bg-white/10">Clear</button>
-                <button id="paste-btn" type="button" class="h-10 rounded-xl bg-slate-900/90 px-3 text-sm font-semibold text-white hover:bg-slate-900 dark:bg-white/15 dark:hover:bg-white/25">Paste</button>
-              </div>
-            </div>
-            <button id="fetch-btn" type="submit" class="btn-primary h-14 sm:w-40">Get video</button>
-          </div>
-        </form>
-
-        <!-- AD SLOT 2: native ad below the input (responsive, ~250px tall) -->
-        <div class="ad-slot mt-4" data-slot="below-input-native" style="min-height:100px">
-          <script async fetchpriority="high" data-cfasync="false" src="https://bicea.org/21/552d5a983d98dcf30962e1109a0fdd18"></script>
-<div id="container-552d5a983d98dcf30962e1109a0fdd18"></div>
-        </div>
-
-        <div id="preview" class="glass-card mt-4 hidden overflow-hidden" aria-live="polite">
-          <div class="grid gap-0 sm:grid-cols-[260px_1fr]">
-            <div class="relative bg-black/10">
-              <img id="thumb" alt="Video thumbnail" referrerpolicy="no-referrer" class="aspect-video h-full w-full object-cover sm:aspect-auto">
-              <span id="duration" class="absolute bottom-2 right-2 rounded-md bg-black/75 px-2 py-0.5 text-xs font-semibold text-white"></span>
-            </div>
-            <div class="p-4 sm:p-5">
-              <span id="platform-badge" class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold"></span>
-              <h2 id="title" class="mt-2 line-clamp-2 text-lg font-bold leading-snug"></h2>
-              <p id="uploader" class="text-sm text-slate-500 dark:text-slate-400"></p>
-            </div>
-          </div>
-
-          <div class="border-t border-black/5 p-4 dark:border-white/10 sm:p-5">
-            <div class="grid gap-4 sm:grid-cols-2">
-              <div>
-                <span class="mb-1.5 block text-sm font-semibold">Format</span>
-                <div class="seg" role="tablist" aria-label="Format">
-                  <button type="button" data-format="mp4" class="is-active" role="tab" aria-selected="true">Video MP4</button>
-                  <button type="button" data-format="mp3" role="tab" aria-selected="false">Audio MP3</button>
-                </div>
-              </div>
-              <div>
-                <label for="quality" class="mb-1.5 block text-sm font-semibold">Quality</label>
-                <select id="quality" class="h-11 w-full rounded-xl border border-black/10 bg-white/70 px-3 dark:border-white/10 dark:bg-slate-800"></select>
-              </div>
-            </div>
-
-            <div id="enhance-box" class="mt-4 rounded-2xl border border-violet/30 bg-violet/5 p-3.5">
-              <label class="flex cursor-pointer items-start gap-3">
-                <input id="enhance-toggle" type="checkbox" class="mt-1 h-5 w-5 accent-violet">
-                <span>
-                  <span class="block font-semibold">AI Enhance &amp; Sharpen (2K/4K)</span>
-                  <span id="enhance-note" class="block text-sm text-slate-500 dark:text-slate-400">Upscales and sharpens clips under 60 seconds.</span>
-                </span>
-              </label>
-              <select id="enhance-target" class="mt-3 hidden h-10 rounded-xl border border-black/10 bg-white/70 px-3 text-sm dark:border-white/10 dark:bg-slate-800" aria-label="Enhance target">
-                <option value="2k">2K (1440p) – faster</option>
-                <option value="4k">4K (2160p) – needs more server RAM</option>
-              </select>
-            </div>
-
-            <button id="download-btn" type="button" class="btn-primary mt-4 h-14 w-full">Download MP4</button>
-
-            <div id="progress-wrap" class="mt-4 hidden" role="status" aria-live="polite">
-              <div class="mb-1 flex justify-between text-sm font-medium"><span id="progress-label">Starting…</span><span id="progress-pct">0%</span></div>
-              <div class="h-3 overflow-hidden rounded-full bg-black/10 dark:bg-white/10"><div id="progress-bar" class="progress-bar h-full w-0 rounded-full"></div></div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <section class="mt-10" aria-labelledby="platforms-title">
-        <h2 id="platforms-title" class="text-sm font-semibold text-slate-500 dark:text-slate-400">Works with</h2>
-        <ul class="mt-3 flex flex-wrap gap-2">
-          <li class="chip"><svg class="h-5 w-5 text-red-500"><use href="#i-youtube"/></svg>YouTube</li>
-          <li class="chip"><svg class="h-5 w-5"><use href="#i-tiktok"/></svg>TikTok</li>
-          <li class="chip"><svg class="h-5 w-5 text-pink-500"><use href="#i-instagram"/></svg>Instagram</li>
-          <li class="chip"><svg class="h-5 w-5 text-blue-500"><use href="#i-facebook"/></svg>Facebook</li>
-          <li class="chip"><svg class="h-5 w-5"><use href="#i-x"/></svg>X (Twitter)</li>
-        </ul>
-      </section>
-
-      <section id="features" class="mt-14" aria-labelledby="features-title">
-        <h2 id="features-title" class="text-2xl font-bold">What you get</h2>
-        <div class="mt-5 grid gap-4 sm:grid-cols-3">
-          <article class="glass-card p-5"><h3 class="font-bold">Clean TikToks</h3><p class="mt-1.5 text-sm text-slate-600 dark:text-slate-300">We request the version without the TikTok watermark whenever the platform offers one.</p></article>
-          <article class="glass-card p-5"><h3 class="font-bold">Link to MP3</h3><p class="mt-1.5 text-sm text-slate-600 dark:text-slate-300">Turn any video into 128 or 320 kbps audio for podcasts, music and voice notes.</p></article>
-          <article class="glass-card p-5"><h3 class="font-bold">2K / 4K sharpen</h3><p class="mt-1.5 text-sm text-slate-600 dark:text-slate-300">Lanczos upscaling, light sharpening and a higher bitrate make short clips look crisper on big screens.</p></article>
-        </div>
-      </section>
-
-      <section id="how" class="mt-14" aria-labelledby="how-title">
-        <h2 id="how-title" class="text-2xl font-bold">How to download a video</h2>
-        <ol class="mt-5 grid gap-4 sm:grid-cols-3">
-          <li class="glass-card p-5"><span class="font-bold">1. Copy the link</span><p class="mt-1.5 text-sm text-slate-600 dark:text-slate-300">Use the Share button in the app and choose Copy link.</p></li>
-          <li class="glass-card p-5"><span class="font-bold">2. Paste it here</span><p class="mt-1.5 text-sm text-slate-600 dark:text-slate-300">Press Paste and we show a preview so you know it's the right video.</p></li>
-          <li class="glass-card p-5"><span class="font-bold">3. Pick and save</span><p class="mt-1.5 text-sm text-slate-600 dark:text-slate-300">Choose MP4 or MP3, press download, and your file starts when it's ready.</p></li>
-        </ol>
-      </section>
-
-      <section id="faq" class="mt-14" aria-labelledby="faq-title">
-        <h2 id="faq-title" class="text-2xl font-bold">Frequently asked questions</h2>
-        <div class="mt-5 space-y-3">
-          {% for q, a in faqs %}
-          <details class="faq glass-card px-5 py-4">
-            <summary class="cursor-pointer list-none font-semibold">{{ q }}</summary>
-            <p class="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-300">{{ a }}</p>
-          </details>
-          {% endfor %}
-        </div>
-      </section>
-    </div>
-
-    <aside class="space-y-4 lg:sticky lg:top-24 lg:self-start" aria-label="Sidebar">
-      <!-- AD SLOT 3: sidebar (300x250 / 300x600) -->
-      <div class="ad-slot" data-slot="sidebar" style="min-height:250px">
-        <script>
-  atOptions = {
-    'key' : '276afe41913eca97cde1daa04db072d5',
-    'format' : 'iframe',
-    'height' : 250,
-    'width' : 300,
-    'params' : {}
-  };
-</script>
-<script data-cfasync="false" src="https://bicea.org/22/276afe41913eca97cde1daa04db072d5"></script>
-      </div>
-      <div class="glass-card p-5 text-sm">
-        <h2 class="font-bold">Quick tips</h2>
-        <ul class="mt-2 list-disc space-y-1.5 pl-5 text-slate-600 dark:text-slate-300">
-          <li>Only public videos can be downloaded.</li>
-          <li>Enhance works on clips under 60 s.</li>
-          <li>Stuck? Ask the assistant in the corner.</li>
-        </ul>
-      </div>
-    </aside>
-  </main>
-
-  <footer class="border-t border-black/5 py-10 dark:border-white/10">
-    <div class="mx-auto max-w-6xl space-y-6 px-4">
-      <!-- AD SLOT 4: footer banner -->
-      <!-- <div class="ad-slot" data-slot="footer" style="min-height:90px"><span class="ad-label">Advertisement</span></div> -->
-      <div class="mx-auto my-6 max-w-6xl px-4 text-center">
-  <a href="https://t.me/+bVX92qXO2WRkNDFk" target="_blank" rel="noopener noreferrer"
-     class="inline-flex items-center justify-center gap-2.5 rounded-xl bg-[#229ED9] px-6 py-3 text-sm font-bold text-white shadow-md transition hover:bg-[#1b86b8]">
-    <svg class="h-5 w-5 fill-current" viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M11.944 0A12 12 0 0 0 0 12a12 12 0 0 0 12 12 12 12 0 0 0 12-12A12 12 0 0 0 12 0a12 12 0 0 0-.056 0zm4.962 7.224c.1-.002.321.023.465.14a.506.506 0 0 1 .171.325c.016.093.036.306.02.472-.18 1.898-.962 6.502-1.36 8.627-.168.9-.499 1.201-.82 1.23-.696.065-1.225-.46-1.9-.902-1.056-.693-1.653-1.124-2.678-1.8-1.185-.78-.417-1.21.258-1.91.177-.184 3.247-2.977 3.307-3.23.007-.032.014-.15-.056-.212s-.174-.041-.249-.024c-.106.024-1.793 1.14-5.061 3.345-.48.33-.913.49-1.302.48-.428-.008-1.252-.241-1.865-.44-.752-.245-1.349-.374-1.297-.789.027-.216.325-.437.893-.663 3.498-1.524 5.83-2.529 6.998-3.014 3.332-1.386 4.025-1.627 4.476-1.635z"/>
-    </svg>
-    <span>Join Telegram Channel</span>
-  </a>
-</div>
-
-      <div class="flex flex-col gap-4 text-sm text-slate-500 dark:text-slate-400 sm:flex-row sm:items-center sm:justify-between">
-        <p>© <span id="year"></span> ReelFetch. Download only content you own or have permission to save.</p>
-        <nav class="flex gap-4 font-medium" aria-label="Legal">
-          <a href="/privacy" class="hover:text-coral">Privacy Policy</a>
-          <a href="/terms" class="hover:text-coral">Terms of Service</a>
-          <a href="/dmca" class="hover:text-coral">DMCA</a>
-        </nav>
-      </div>
-    </div>
-  </footer>
-
-  <!-- Support assistant -->
-  <div id="chat" class="fixed bottom-4 right-4 z-40 flex flex-col items-end gap-3">
-    <section id="chat-panel" class="chat-panel hidden" aria-label="ReelFetch Assistant">
-      <header class="flex items-center justify-between bg-gradient-to-r from-coral to-violet px-4 py-3 text-white">
-        <div><p class="font-bold leading-tight">ReelFetch Assistant</p><p class="text-xs opacity-90">Troubleshooting help</p></div>
-        <button id="chat-close" type="button" aria-label="Close assistant" class="grid h-8 w-8 place-items-center rounded-lg hover:bg-white/20">✕</button>
-      </header>
-      <div id="chat-log" class="flex-1 space-y-2 overflow-y-auto p-3 text-sm" aria-live="polite"></div>
-      <div id="chat-chips" class="flex flex-wrap gap-1.5 px-3 pb-2"></div>
-      <form id="chat-form" class="flex gap-2 border-t border-black/5 p-3 dark:border-white/10">
-        <input id="chat-input" type="text" autocomplete="off" placeholder="Ask about an error…" aria-label="Message"
-               class="h-10 min-w-0 flex-1 rounded-xl border border-black/10 bg-white/70 px-3 text-sm outline-none focus:border-coral dark:border-white/10 dark:bg-white/5">
-        <button class="h-10 rounded-xl bg-coral px-4 text-sm font-semibold text-white" type="submit">Send</button>
-      </form>
-    </section>
-    <button id="chat-fab" type="button" aria-label="Open ReelFetch Assistant" aria-expanded="false"
-            class="relative grid h-14 w-14 place-items-center rounded-full bg-gradient-to-br from-coral to-violet text-white shadow-xl transition hover:scale-105">
-      <svg class="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.8 7L3 21l2-6.2A8 8 0 1 1 21 12z"/></svg>
-      <span id="chat-dot" class="absolute right-0 top-0 hidden h-3.5 w-3.5 rounded-full border-2 border-white bg-amber-400"></span>
-    </button>
+<section class="mx-auto max-w-6xl px-4 py-8" aria-labelledby="blog-title">
+  <div class="flex items-end justify-between"><h2 id="blog-title" class="text-2xl font-bold">Trending guides</h2><a href="/blog" class="text-sm font-semibold text-coral" data-smartlink>All articles →</a></div>
+  <div class="mt-4 grid gap-4 md:grid-cols-3">
+    {% for p in posts %}
+    <article class="glass-card p-5"><span class="text-xs font-bold text-violet">{{ p.category }}</span>
+      <h3 class="mt-2 font-bold leading-snug"><a href="/blog/{{ p.slug }}" class="hover:text-coral" data-smartlink>{{ p.title }}</a></h3>
+      <p class="mt-2 line-clamp-2 text-sm text-slate-600 dark:text-slate-300">{{ p.description }}</p>
+      <p class="mt-3 text-xs text-slate-500">{{ p.date }} · {{ p.read_minutes }} min read</p></article>
+    {% endfor %}
   </div>
+</section>
 
-  <div id="toast" class="toast" role="alert" aria-live="assertive"></div>
-
-  <script src="/static/js/assistant.js" defer></script>
-  <script src="/static/js/app.js?v=9"></script>
-</body>
-</html>
+<section class="mx-auto max-w-3xl px-4 py-8" aria-labelledby="faq-title">
+  <h2 id="faq-title" class="mb-4 text-2xl font-bold">Frequently asked questions</h2>
+  {{ faq_block(faqs) }}
+</section>
+{% endblock %}
