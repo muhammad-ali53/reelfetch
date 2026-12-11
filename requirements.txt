@@ -4,3 +4,4 @@ jinja2>=3.1
 pydantic>=2.7
 # Keep yt-dlp fresh: platforms change often. Rebuild the image regularly.
 yt-dlp>=2025.1.1
+psycopg2-binary
