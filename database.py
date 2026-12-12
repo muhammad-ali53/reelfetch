@@ -15,6 +15,7 @@ from __future__ import annotations
 import logging
 import os
 import sqlite3
+import tempfile
 import time
 from contextlib import contextmanager
 from datetime import date
@@ -33,7 +34,9 @@ log = logging.getLogger("alitools.db")
 DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
 if DATABASE_URL.startswith("postgres://"):  # Heroku/Render style -> what psycopg2 expects
     DATABASE_URL = "postgresql://" + DATABASE_URL[len("postgres://"):]
-SQLITE_PATH = os.getenv("SQLITE_PATH", "/tmp/alitools.db")
+# The temp dir (/tmp on Linux) is always writable, so Render/Docker never hits a read-only error.
+# It is wiped on redeploy: set DATABASE_URL (Neon/Supabase) for data that must survive.
+SQLITE_PATH = os.getenv("SQLITE_PATH", os.path.join(tempfile.gettempdir(), "alitools.db"))
 
 USE_PG = False  # set by init_db() after a successful connection test
 
@@ -113,6 +116,16 @@ def init_db() -> str:
         expires_at BIGINT NOT NULL,
         attempts INTEGER NOT NULL DEFAULT 0
     )""")
+    # Reviews/comments shown under every tool page and blog post. page_slug is "tool-slug" or "blog/post-slug".
+    _run(f"""CREATE TABLE IF NOT EXISTS comments (
+        id {pk},
+        page_slug TEXT NOT NULL,
+        author_name TEXT NOT NULL,
+        rating INTEGER NOT NULL,
+        comment_text TEXT NOT NULL,
+        created_at BIGINT NOT NULL
+    )""")
+    _run("CREATE INDEX IF NOT EXISTS idx_comments_page ON comments (page_slug, created_at)")
     backend = "postgresql" if USE_PG else "sqlite"
     log.info("Database ready (%s)", backend)
     return backend
@@ -190,3 +203,30 @@ def bump_otp_attempts(email: str) -> None:
 
 def delete_otp(email: str) -> None:
     _run("DELETE FROM otp_codes WHERE email = ?", (email.strip().lower(),))
+
+
+# --------------------------------------------------------------------------- comments / reviews
+def add_comment(page_slug: str, author_name: str, rating: int, comment_text: str) -> dict:
+    return _run(
+        """INSERT INTO comments (page_slug, author_name, rating, comment_text, created_at)
+           VALUES (?, ?, ?, ?, ?) RETURNING *""",
+        (page_slug, author_name, rating, comment_text, int(time.time())), one=True,
+    )
+
+
+def list_comments(page_slug: str, limit: int = 50) -> list[dict]:
+    return _run("SELECT * FROM comments WHERE page_slug = ? ORDER BY created_at DESC, id DESC LIMIT ?",
+                (page_slug, limit), many=True)
+
+
+def comment_stats(page_slug: str) -> dict:
+    row = _run("SELECT COUNT(*) AS n, AVG(rating) AS avg FROM comments WHERE page_slug = ?", (page_slug,), one=True)
+    return {"count": int(row["n"] or 0), "avg": round(float(row["avg"]), 1) if row["avg"] is not None else 0.0}
+
+
+def list_all_comments(limit: int = 300) -> list[dict]:
+    return _run("SELECT * FROM comments ORDER BY created_at DESC, id DESC LIMIT ?", (limit,), many=True)
+
+
+def delete_comment(comment_id: int) -> bool:
+    return _run("DELETE FROM comments WHERE id = ? RETURNING id", (comment_id,), one=True) is not None

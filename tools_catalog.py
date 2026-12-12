@@ -19,9 +19,9 @@ from __future__ import annotations
 # --------------------------------------------------------------------------- categories
 VIDEO, AUDIO, IMAGE = "Video Tools", "Audio & AI", "Image & Creator"
 CATEGORIES = [
-    {"name": VIDEO, "blurb": "Save videos from the biggest social platforms.", "anchor": "video-tools"},
-    {"name": AUDIO, "blurb": "Turn links into MP3 and sharpen short clips.", "anchor": "audio-ai"},
-    {"name": IMAGE, "blurb": "Edit images and plan content without uploading anything.", "anchor": "image-creator"},
+    {"name": VIDEO, "blurb": "Save videos from the biggest social platforms.", "anchor": "video-tools", "featured": "tiktok-video-downloader"},
+    {"name": AUDIO, "blurb": "Turn links into MP3 and sharpen short clips.", "anchor": "audio-ai", "featured": "video-enhancer"},
+    {"name": IMAGE, "blurb": "Edit images and plan content without uploading anything.", "anchor": "image-creator", "featured": "passport-photo-maker"},
 ]
 
 # --------------------------------------------------------------------------- inline logos
@@ -76,12 +76,36 @@ def _video_faqs(platform: str, extra: tuple[str, str]) -> list[dict]:
     ]
 
 
+# One-line descriptions for the mega menu and search results (the SEO descriptions are too long there).
+TAGLINES = {
+    "tiktok-video-downloader": "Save TikToks in HD without the watermark",
+    "youtube-video-downloader": "MP4 up to 1080p, Shorts included",
+    "instagram-reels-downloader": "Save Reels and videos in HD",
+    "facebook-video-downloader": "Public videos and Reels in HD or SD",
+    "twitter-video-downloader": "Videos and GIFs from any X post",
+    "pinterest-video-downloader": "Keep Idea Pins and video pins offline",
+    "youtube-to-mp3": "Audio from a YouTube link, up to 320 kbps",
+    "video-to-mp3": "Extract MP3 from any supported link",
+    "video-enhancer": "Upscale and sharpen short clips to 2K/4K",
+    "passport-photo-maker": "Print-ready passport photos at home",
+    "background-remover": "Transparent PNG cut-outs in your browser",
+    "image-enhancer": "2x upscale with adjustable sharpening",
+    "image-compressor": "Shrink JPG and WebP with live KB savings",
+    "image-converter": "Convert between WebP, PNG and JPG",
+    "image-resizer": "Presets for Instagram, YouTube, X and more",
+    "youtube-thumbnail-downloader": "Grab MaxRes and HD thumbnails",
+    "qr-code-generator": "Custom QR codes, downloaded as PNG",
+    "video-tag-extractor": "See the public keywords behind any video",
+    "word-counter": "Words, characters, reading time and limits",
+}
+
+
 def _tool(*, slug, name, category, engine, platform, badge, icon, color, title, description,
           intro, steps, faqs, related) -> dict:
     """Build one catalog entry; `icon` is a key of ICONS and becomes the inline `svg`."""
     return {
         "slug": slug, "name": name, "category": category, "engine": engine, "platform": platform,
-        "badge": badge, "svg": ICONS[icon], "color": color,
+        "badge": badge, "svg": ICONS[icon], "color": color, "tagline": TAGLINES[slug],
         "title": title, "description": description, "intro": intro,
         "steps": steps, "faqs": faqs, "related": related,
     }
@@ -348,6 +372,9 @@ def _validate() -> None:
     """Fail fast on typos so a bad slug never reaches production."""
     if len(TOOLS) != 19 or len(TOOL_SLUGS) != 19:
         raise ValueError(f"Expected 19 unique tools, found {len(TOOLS)}/{len(TOOL_SLUGS)}")
+    for c in CATEGORIES:
+        if c["featured"] not in TOOL_SLUGS:
+            raise ValueError(f"{c['name']}: unknown featured tool {c['featured']!r}")
     for t in TOOLS:
         if t["category"] not in CATEGORY_NAMES:
             raise ValueError(f"{t['slug']}: unknown category {t['category']!r}")

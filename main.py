@@ -26,6 +26,7 @@ import shutil
 import tempfile
 import threading
 import time
+import urllib.parse
 import uuid
 from collections import defaultdict, deque
 from concurrent.futures import ThreadPoolExecutor
@@ -45,6 +46,7 @@ from starlette.background import BackgroundTask
 import ads_config
 import auth
 import blogs_data
+import community
 import database as db
 import tools_catalog
 from utils import downloader, enhancer
@@ -76,6 +78,10 @@ HOME_FAQS = [
     ("Do I need an account?", "Not to try the tools. A free account raises your daily video limit and lets you manage your profile."),
     ("Do you keep my files?", "No. Processed videos are deleted from our server as soon as your download finishes."),
 ]
+
+# Compact list of tools for the Ctrl+K search box (rendered once as JSON into every page).
+TOOLS_INDEX = [{"slug": t["slug"], "name": t["name"], "tagline": t["tagline"], "category": t["category"],
+                "platform": t["platform"], "color": t["color"], "badge": t["badge"]} for t in tools_catalog.TOOLS]
 
 # --------------------------------------------------------------------------- jobs (video pipeline, unchanged in behaviour)
 jobs: dict[str, dict] = {}
@@ -232,6 +238,7 @@ app = FastAPI(
 )
 app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
 app.include_router(auth.router)
+app.include_router(community.router)
 app.add_exception_handler(auth.AuthError, auth.auth_error_handler)
 
 templates = Jinja2Templates(directory=BASE_DIR / "templates")
@@ -342,8 +349,18 @@ def _jsonld(title: str, description: str, path: str, faqs: list) -> str:
     return json.dumps({"@context": "https://schema.org", "@graph": graph}, ensure_ascii=False).replace("</", "<\\/")
 
 
-def _meta(title: str, description: str, path: str, faqs: list | None = None, og_type: str = "website") -> dict:
+def _tool_favicon(tool: dict) -> str:
+    """Browser-tab icon for a tool page: the tool's own logo in white on a rounded square in its brand colour."""
+    glyph = tool["svg"].replace("<svg ", '<svg x="14" y="14" width="36" height="36" color="#fff" ', 1)
+    svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" '
+           f'fill="{tool["color"]}"/>{glyph}</svg>')
+    return "data:image/svg+xml," + urllib.parse.quote(svg)
+
+
+def _meta(title: str, description: str, path: str, faqs: list | None = None, og_type: str = "website",
+          favicon: str = "") -> dict:
     return {"title": title, "description": description, "canonical": f"{SITE_URL}{path}", "og_type": og_type,
+            "favicon": favicon or "/static/icons/favicon.svg",
             "og_image": f"{SITE_URL}/static/icons/og-image.png", "jsonld": _jsonld(title, description, path, faqs or [])}
 
 
@@ -351,8 +368,10 @@ def render(request: Request, template: str, status_code: int = 200, **context):
     """Add what every page needs. Pro users get an empty `ads` dict, which switches all ad slots off."""
     user = auth.public_user(auth.current_user(request))
     base = {"site_url": SITE_URL, "user": user, "categories": tools_catalog.tools_by_category(),
+            "tools_index": TOOLS_INDEX,
             "ads": {} if user and user["plan"] == "pro" else ads_config.ad_slots(),
-            "auth_options": {"google": auth.google_enabled(), "free_limit": auth.FREE_DAILY_LIMIT}}
+            "auth_options": {"google": auth.google_enabled(), "free_limit": auth.FREE_DAILY_LIMIT,
+                            "guest_limit": GUEST_DAILY_LIMIT}}
     return templates.TemplateResponse(request, template, {**base, **context}, status_code=status_code)
 
 
@@ -366,7 +385,7 @@ def home(request: Request):
     meta = _meta(f"{ads_config.SITE_NAME} – Free Video Downloader, MP3, Image & Passport Photo Tools",
                  "19 free online tools: download videos from TikTok, YouTube, Instagram, Facebook, X and Pinterest, "
                  "convert to MP3, enhance video and images, make passport photos and more.", "/", HOME_FAQS)
-    return render(request, "index.html", meta=meta, faqs=HOME_FAQS, posts=blogs_data.latest_posts(3))
+    return render(request, "index.html", meta=meta, faqs=HOME_FAQS, posts=blogs_data.latest_posts(4))
 
 
 @app.get("/blog", include_in_schema=False)
@@ -383,7 +402,7 @@ def blog_post(request: Request, post_slug: str):
         raise HTTPException(404, {"code": "not_found", "message": "Article not found."})
     meta = _meta(f"{post['title']} | {ads_config.SITE_NAME}", post["description"], f"/blog/{post_slug}", og_type="article")
     related_tools = [tools_catalog.TOOLS_BY_SLUG[s] for s in post["related_tools"]]
-    return render(request, "blog_post.html", meta=meta, post=post,
+    return render(request, "blog_post.html", meta=meta, post=post, reviews=community.page_reviews(f"blog/{post_slug}"),
                   related_posts=blogs_data.related_posts(post), related_tools=related_tools)
 
 
@@ -396,6 +415,25 @@ def profile(request: Request):
     return render(request, "profile.html", meta=meta)
 
 
+@app.get("/contact", include_in_schema=False)
+def contact(request: Request):
+    meta = _meta(f"Contact | {ads_config.SITE_NAME}", "Get in touch with the AliTools team.", "/contact")
+    return render(request, "contact.html", meta=meta)
+
+
+@app.get("/admin", include_in_schema=False)
+def admin_page(request: Request):
+    """Owner-only moderation page (accounts listed in ADMIN_EMAILS)."""
+    user = auth.current_user(request)
+    if not user:
+        return RedirectResponse("/?login=1", status_code=303)
+    if not community.is_admin(user):
+        raise HTTPException(403, {"code": "forbidden", "message": "Admin access only."})
+    meta = _meta(f"Admin | {ads_config.SITE_NAME}", "Moderation.", "/admin")
+    meta["noindex"] = True
+    return render(request, "admin.html", meta=meta, comments=community.admin_comments())
+
+
 # --------------------------------------------------------------------------- SEO files
 LEGAL = {"privacy": "Privacy Policy", "terms": "Terms of Service", "dmca": "DMCA Disclaimer"}
 
@@ -403,7 +441,7 @@ LEGAL = {"privacy": "Privacy Policy", "terms": "Terms of Service", "dmca": "DMCA
 @app.get("/sitemap.xml", include_in_schema=False)
 def sitemap():
     today = date.today().isoformat()
-    entries = [("/", "1.0", "weekly"), ("/blog", "0.8", "weekly")]
+    entries = [("/", "1.0", "weekly"), ("/blog", "0.8", "weekly"), ("/contact", "0.4", "yearly")]
     entries += [(f"/{t['slug']}", "0.9", "monthly") for t in tools_catalog.TOOLS]
     entries += [(f"/blog/{p['slug']}", "0.7", "monthly") for p in blogs_data.POSTS]
     entries += [(f"/{slug}", "0.3", "yearly") for slug in LEGAL]
@@ -415,7 +453,7 @@ def sitemap():
 
 @app.get("/robots.txt", include_in_schema=False)
 def robots():
-    text = (f"User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /auth/\nDisallow: /profile\n"
+    text = (f"User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /auth/\nDisallow: /profile\nDisallow: /admin\n"
             f"Disallow: /docs\nDisallow: /redoc\n\nSitemap: {SITE_URL}/sitemap.xml\n")
     return Response(text, media_type="text/plain")
 
@@ -431,9 +469,9 @@ def tool_or_legal(request: Request, slug: str):
     """Tool landing pages and legal pages share one catch-all so nothing above can be shadowed."""
     tool = tools_catalog.get_tool(slug)
     if tool:
-        meta = _meta(tool["title"], tool["description"], f"/{slug}", _faq_pairs(tool["faqs"]))
+        meta = _meta(tool["title"], tool["description"], f"/{slug}", _faq_pairs(tool["faqs"]), favicon=_tool_favicon(tool))
         return render(request, "tool_page.html", meta=meta, tool=tool, related=tools_catalog.related_tools(tool),
-                      faqs=tool["faqs"], posts=blogs_data.latest_posts(3))
+                      faqs=tool["faqs"], posts=blogs_data.latest_posts(3), reviews=community.page_reviews(slug))
     if slug in LEGAL:
         meta = _meta(f"{LEGAL[slug]} | {ads_config.SITE_NAME}", f"{LEGAL[slug]} for {ads_config.SITE_NAME}.", f"/{slug}")
         return render(request, "legal.html", meta=meta, page=slug, title=LEGAL[slug],

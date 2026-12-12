@@ -2,7 +2,7 @@
 
 Every template receives the values below through `template_context()` (wired up
 in main.py as Jinja globals), so changing a URL or an ad snippet here updates the
-homepage, all 19 tool pages, the blog and the footer at once.
+homepage, all 18 tool pages, the blog and the footer at once.
 
 Rule of thumb used everywhere: an empty string or `enabled: False` means
 "render nothing" - never an empty button or an empty ad box.
@@ -15,16 +15,17 @@ import os
 SITE_NAME = "AliTools"
 CREATOR_NAME = "Muhammad Ali"
 FOOTER_CREDIT = f"Built by {CREATOR_NAME}"
+CONTACT_EMAIL = os.getenv("CONTACT_EMAIL", "")  # shown on /contact; leave empty to hide
 TAGLINE = "Free video, audio and image tools that run fast in your browser."
 
 # Kept from the original ReelFetch deployment so Search Console stays verified.
 GOOGLE_SITE_VERIFICATION = "rtwY7Wv-n8ZBhXKG6PQgF2Njv8fr-y1B8pr9folGw7c"
 
 # --------------------------------------------------------------------------- community / promo links
-# Apna Telegram, YouTube, ya koi bhi future promo link yahan paste karein.
-# Jab tak `url` khali ("") rahega, button automatically hide rahega.
+# Add a new promo (Discord, WhatsApp channel, a product, a course...) by appending
+# one dict. `icon` must be a key of COMMUNITY_ICONS below.
 COMMUNITY_LINKS: list[dict] = [
-    {"label": "Join our Telegram", "url": "https://t.me/+bVX92qXO2WRkNDFk", "icon": "telegram", "enabled": True},
+    {"label": "Join our Telegram", "url": "", "icon": "telegram", "enabled": True},
     {"label": "Subscribe on YouTube", "url": "", "icon": "youtube", "enabled": True},
     {"label": "Follow on Instagram", "url": "", "icon": "instagram", "enabled": False},
 ]
@@ -39,7 +40,10 @@ COMMUNITY_ICONS = {
 
 
 def active_community_links() -> list[dict]:
-    """Links that are enabled AND have a non-empty URL, with their icon SVG attached."""
+    """Links that are enabled AND have a non-empty URL, with their icon SVG attached.
+
+    base.html loops over this list; an empty list hides the whole section.
+    """
     links = []
     for item in COMMUNITY_LINKS:
         url = (item.get("url") or "").strip()
@@ -54,60 +58,18 @@ def active_community_links() -> list[dict]:
 
 
 # --------------------------------------------------------------------------- Adsterra
-# Aapke active Adsterra Banner Codes (agar ad load nahi hoga to box auto-hide rahega)
+# Paste the full <script>...</script> (or iframe) snippet from Adsterra between the
+# quotes. An empty string means the slot is skipped entirely.
 ADS = {
-    "top_banner": """
-<script>
-  atOptions = {
-    'key' : '3fa73e09fe445b79f8961aa7d9dd325a',
-    'format' : 'iframe',
-    'height' : 90,
-    'width' : 728,
-    'params' : {}
-  };
-</script>
-<script src="https://highperformanceformat.com"></script>
-""",
-    "middle_banner": """
-<script>
-  atOptions = {
-    'key' : '509193341d947b604e71892e958dc393',
-    'format' : 'iframe',
-    'height' : 250,
-    'width' : 300,
-    'params' : {}
-  };
-</script>
-<script src="https://highperformanceformat.com"></script>
-""",
-    "sidebar_banner": """
-<script>
-  atOptions = {
-    'key' : '2c3b3fa95b4c145f8cd270f1d7316436',
-    'format' : 'iframe',
-    'height' : 600,
-    'width' : 160,
-    'params' : {}
-  };
-</script>
-<script src="https://highperformanceformat.com"></script>
-""",
-    "in_article_banner": """
-<script>
-  atOptions = {
-    'key' : '509193341d947b604e71892e958dc393',
-    'format' : 'iframe',
-    'height' : 250,
-    'width' : 300,
-    'params' : {}
-  };
-</script>
-<script src="https://highperformanceformat.com"></script>
-""",
+    "top_banner": "",         # under the navbar, 728x90 / 320x50
+    "middle_banner": "",      # between content sections, 468x60 / 300x250
+    "sidebar_banner": "",     # desktop sidebar, 300x250 / 160x600
+    "in_article_banner": "",  # inside blog posts, after the 2nd paragraph
 }
 
-# Aapka active Adsterra Smartlink URL
-SMARTLINK_URL = os.getenv("SMARTLINK_URL", "https://arwf.org")
+# Smartlink: opened in a new tab from tool buttons, community links and blog links.
+# Env var wins so you can change it on Render without redeploying code.
+SMARTLINK_URL = os.getenv("SMARTLINK_URL", "")
 MAX_SMARTLINK_OPENS = 2        # per browser session, so visitors are never spammed
 SMARTLINK_COOLDOWN_SECONDS = 60  # minimum gap between two opens
 
@@ -119,11 +81,18 @@ def ad_slots() -> dict:
 
 # --------------------------------------------------------------------------- template glue
 def template_context() -> dict:
-    """Everything base.html and the page templates need, in one dict."""
+    """Everything base.html and the page templates need, in one dict.
+
+    main.py registers each key as a Jinja global:
+        for key, value in template_context().items(): templates.env.globals[key] = value
+    Ads are rendered into hidden containers; app.js reveals a container only once
+    an <iframe> or <img> shows up inside it (no empty boxes).
+    """
     return {
         "SITE_NAME": SITE_NAME,
         "CREATOR_NAME": CREATOR_NAME,
         "FOOTER_CREDIT": FOOTER_CREDIT,
+        "CONTACT_EMAIL": CONTACT_EMAIL,
         "TAGLINE": TAGLINE,
         "GOOGLE_SITE_VERIFICATION": GOOGLE_SITE_VERIFICATION,
         "community_links": active_community_links(),
