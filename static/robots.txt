@@ -1,7 +1,0 @@
-User-agent: *
-Allow: /
-Disallow: /api/
-Disallow: /docs
-Disallow: /redoc
-
-Sitemap: https://reelfetch-gdl2.onrender.com/sitemap.xml
