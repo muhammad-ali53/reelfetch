@@ -7,6 +7,8 @@ import os
 import re
 import shutil
 import subprocess
+import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -22,7 +24,6 @@ log = logging.getLogger("reelfetch.downloader")
 
 MAX_DURATION_SECONDS = int(os.getenv("MAX_DURATION_SECONDS", "1800"))
 COOKIES_FILE = os.getenv("COOKIES_FILE", "/etc/secrets/cookies.txt")
-RAPIDAPI_KEY = os.getenv("RAPIDAPI_KEY", "").strip()
 SOCIAL_RAPIDAPI_HOST = "instagram-downloader-download-instagram-videos-stories1" + ".p.rapidapi.com"
 YT_RAPIDAPI_HOST = "ytstream-download-youtube-videos.p.rapidapi.com"
 
@@ -32,11 +33,12 @@ PLATFORMS = {
     "instagram": ("instagram.com",),
     "facebook": ("facebook.com", "fb.watch", "fb.com"),
     "x": ("x.com", "twitter.com"),
+    "pinterest": ("pinterest.com", "pin.it"),
 }
 
 MESSAGES = {
     "invalid_url": "That doesn't look like a valid link. Paste the full URL starting with https://",
-    "unsupported": "This site isn't supported. ReelFetch works with YouTube, TikTok, Instagram, Facebook and X.",
+    "unsupported": "This site isn't supported. AliTools works with YouTube, TikTok, Instagram, Facebook, X and Pinterest.",
     "private": "This video is private or needs a login, so it can't be downloaded.",
     "age_restricted": "This video is age-restricted and can't be fetched without a signed-in account.",
     "bot_check": "The platform asked our server to prove it's not a bot. Try again later or use another link.",
@@ -133,6 +135,62 @@ def _base_opts(platform: str = "", use_cookies: bool = True) -> dict:
                     opts["cookiefile"] = str(cookie_src)
     return opts
 
+# --------------------------------------------------------------------------- RapidAPI key rotation
+def _load_rapidapi_keys() -> list[str]:
+    """RAPIDAPI_KEYS="key1,key2,key3" (commas or spaces); falls back to the old single RAPIDAPI_KEY."""
+    raw = os.getenv("RAPIDAPI_KEYS", "") or os.getenv("RAPIDAPI_KEY", "")
+    return list(dict.fromkeys(k for k in re.split(r"[,\s]+", raw) if k))  # drop blanks and duplicates, keep order
+
+
+RAPIDAPI_KEYS = _load_rapidapi_keys()
+RAPIDAPI_KEY = RAPIDAPI_KEYS[0] if RAPIDAPI_KEYS else ""  # kept so existing `if not RAPIDAPI_KEY` checks still work
+KEY_REST_SECONDS = 900  # how long a rejected key sits out before it is tried again
+_key_rest_until: dict[str, float] = {}
+_key_cursor = 0
+_key_lock = threading.Lock()
+
+
+def _mask(key: str) -> str:
+    return "..." + key[-4:]  # never log a whole key
+
+
+def _keys_in_order() -> list[str]:
+    """Round-robin start, resting keys last. If every key is resting they are all tried anyway."""
+    global _key_cursor
+    with _key_lock:
+        if not RAPIDAPI_KEYS:
+            return []
+        start, _key_cursor = _key_cursor % len(RAPIDAPI_KEYS), _key_cursor + 1
+        ordered = RAPIDAPI_KEYS[start:] + RAPIDAPI_KEYS[:start]
+        now = time.time()
+        ready = [k for k in ordered if _key_rest_until.get(k, 0) <= now]
+        return ready + [k for k in ordered if k not in ready]
+
+
+def _rapidapi_call(endpoint: str, host: str, timeout: int = 25) -> Optional[dict]:
+    """GET `endpoint` with the next usable key; move on to the next key when one is rejected."""
+    for key in _keys_in_order():
+        req = urllib.request.Request(endpoint, headers={
+            "User-Agent": BROWSER_UA, "Accept": "application/json",
+            "x-rapidapi-host": host, "x-rapidapi-key": key,
+        })
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                return json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            if exc.code in (401, 403, 429):
+                with _key_lock:
+                    _key_rest_until[key] = time.time() + KEY_REST_SECONDS
+                log.warning("RapidAPI key %s rejected with HTTP %s on %s; trying the next key", _mask(key), exc.code, host)
+                continue
+            log.warning("RapidAPI HTTP %s on %s: %s", exc.code, host, exc.read().decode("utf-8", errors="ignore")[:200])
+            return None
+        except Exception as exc:  # noqa: BLE001 - timeouts etc.: another key will not help
+            log.warning("RapidAPI request to %s failed: %s", host, exc)
+            return None
+    return None
+
+
 def _extract_yt_id(url: str) -> Optional[str]:
     parsed = urlparse(url)
     host = (parsed.hostname or "").lower()
@@ -156,23 +214,10 @@ def _ytstream_lookup(url: str) -> Optional[dict]:
     if not vid_id:
         return None
     endpoint = f"https://{YT_RAPIDAPI_HOST}/dl?id={urllib.parse.quote(vid_id)}"
-    req = urllib.request.Request(
-        endpoint,
-        headers={
-            "User-Agent": BROWSER_UA,
-            "Accept": "application/json",
-            "x-rapidapi-host": YT_RAPIDAPI_HOST,
-            "x-rapidapi-key": RAPIDAPI_KEY,
-        },
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=25) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-        if data.get("status") == "OK" and (data.get("formats") or data.get("adaptiveFormats")):
-            data["_vid_id"] = vid_id
-            return data
-    except Exception as exc:
-        log.warning("YTStream lookup failed: %s", exc)
+    data = _rapidapi_call(endpoint, YT_RAPIDAPI_HOST)
+    if data and data.get("status") == "OK" and (data.get("formats") or data.get("adaptiveFormats")):
+        data["_vid_id"] = vid_id
+        return data
     return None
 
 def _expand_url(url: str) -> str:
@@ -190,25 +235,9 @@ def _social_rapidapi_lookup(url: str) -> Optional[dict]:
     full_url = _expand_url(url)
     enc_url = urllib.parse.quote(full_url, safe="")
     endpoint = f"https://{SOCIAL_RAPIDAPI_HOST}/fetch?url={enc_url}"
-    req = urllib.request.Request(
-        endpoint,
-        headers={
-            "User-Agent": BROWSER_UA,
-            "Accept": "application/json",
-            "x-rapidapi-host": SOCIAL_RAPIDAPI_HOST,
-            "x-rapidapi-key": RAPIDAPI_KEY,
-        },
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=25) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-        if data.get("ok") and (data.get("download_url") or data.get("items")):
-            return data
-    except urllib.error.HTTPError as exc:
-        err_body = exc.read().decode("utf-8", errors="ignore")
-        log.warning("Social RapidAPI HTTP %s: %s", exc.code, err_body[:200])
-    except Exception as exc:
-        log.warning("Social RapidAPI lookup failed: %s", exc)
+    data = _rapidapi_call(endpoint, SOCIAL_RAPIDAPI_HOST)
+    if data and data.get("ok") and (data.get("download_url") or data.get("items")):
+        return data
     return None
 
 def _download_file(direct_url: str, dest: Path) -> None:
@@ -254,6 +283,7 @@ def fetch_info(url: str) -> dict:
                 "thumbnail": info.get("thumbnail"),
                 "duration": info.get("duration"),
                 "uploader": info.get("uploader") or info.get("channel"),
+                "tags": list(info.get("tags") or [])[:40],
                 "platform": platform,
                 "url": clean,
             }
@@ -275,7 +305,7 @@ def fetch_info(url: str) -> dict:
                 "url": clean,
             }
 
-    if platform in ("tiktok", "instagram", "facebook", "x"):
+    if platform in ("tiktok", "instagram", "facebook", "x", "pinterest"):
         rdata = _social_rapidapi_lookup(clean)
         if rdata:
             return {
@@ -412,7 +442,7 @@ def download(
                 raise MediaError("direct_url", chosen)
 
 
-    if platform in ("tiktok", "instagram", "facebook", "x"):
+    if platform in ("tiktok", "instagram", "facebook", "x", "pinterest"):
         rdata = _social_rapidapi_lookup(clean)
         if rdata:
             duration = rdata.get("duration") or 0
