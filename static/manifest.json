@@ -1,0 +1,13 @@
+{
+  "name": "AliTools",
+  "short_name": "AliTools",
+  "description": "Free video, audio and image tools that run fast in your browser.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#09090b",
+  "theme_color": "#6366f1",
+  "icons": [
+    { "src": "/static/icons/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}
