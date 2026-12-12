@@ -4,7 +4,7 @@
 <div class="mx-auto max-w-6xl px-4">{{ ad('top_banner') }}</div>
 
 <section class="mx-auto max-w-6xl px-4 pb-6 pt-8 text-center" aria-labelledby="hero-title">
-  <p class="mx-auto inline-block rounded-full bg-violet/10 px-3 py-1 text-xs font-bold text-violet">19 free tools · no install</p>
+  <p class="mx-auto inline-block rounded-full bg-brand2/10 px-3 py-1 text-xs font-bold text-brand2">19 free tools · no install</p>
   <h1 id="hero-title" class="mx-auto mt-4 max-w-3xl text-4xl font-extrabold leading-[1.05] tracking-tight sm:text-6xl">Every creator tool you need, in one place.</h1>
   <p class="mx-auto mt-4 max-w-xl text-lg text-slate-600 dark:text-slate-300">Download videos, convert to MP3, make passport photos, remove backgrounds and more. Image tools run privately in your browser.</p>
 
@@ -24,6 +24,28 @@
   </ul>
 </section>
 
+{# Featured guides: the newest article gets the big card, the rest sit beside it #}
+{% set feat = posts[0] %}
+<section class="mx-auto max-w-6xl px-4 py-8" aria-labelledby="blog-title">
+  <div class="flex items-end justify-between"><h2 id="blog-title" class="text-2xl font-bold">Featured guides</h2><a href="/blog" class="text-sm font-semibold text-brand" data-smartlink>All articles →</a></div>
+  <div class="mt-4 grid gap-4 lg:grid-cols-[1.4fr_1fr]">
+    <a href="/blog/{{ feat.slug }}" data-smartlink class="glass-card group flex flex-col justify-end p-6 sm:p-8" style="min-height:20rem;background:linear-gradient(160deg,color-mix(in srgb,var(--brand) 22%,var(--surface)),var(--surface) 75%)">
+      <span class="text-xs font-bold uppercase tracking-wider text-brand">{{ feat.category }} · Featured</span>
+      <h3 class="mt-2 text-2xl font-extrabold leading-tight group-hover:text-brand sm:text-3xl">{{ feat.title }}</h3>
+      <p class="mt-3 text-sm text-slate-600 dark:text-slate-300">{{ feat.description }}</p>
+      <p class="mt-4 text-xs text-slate-500">{{ feat.date }} · {{ feat.read_minutes }} min read</p>
+    </a>
+    <div class="grid gap-4">
+      {% for p in posts[1:] %}
+      <article class="glass-card p-5"><span class="text-xs font-bold text-brand">{{ p.category }}</span>
+        <h3 class="mt-1.5 font-bold leading-snug"><a href="/blog/{{ p.slug }}" class="hover:text-brand" data-smartlink>{{ p.title }}</a></h3>
+        <p class="mt-1.5 line-clamp-2 text-sm text-slate-600 dark:text-slate-300">{{ p.description }}</p>
+        <p class="mt-2 text-xs text-slate-500">{{ p.date }} · {{ p.read_minutes }} min read</p></article>
+      {% endfor %}
+    </div>
+  </div>
+</section>
+
 <section class="mx-auto max-w-6xl px-4 py-8" aria-labelledby="tools-title">
   <h2 id="tools-title" class="text-2xl font-bold">All tools</h2>
   {% for c in categories %}
@@ -34,18 +56,6 @@
   </div>
   {% if loop.index == 2 %}{{ ad('middle_banner') }}{% endif %}
   {% endfor %}
-</section>
-
-<section class="mx-auto max-w-6xl px-4 py-8" aria-labelledby="blog-title">
-  <div class="flex items-end justify-between"><h2 id="blog-title" class="text-2xl font-bold">Trending guides</h2><a href="/blog" class="text-sm font-semibold text-coral" data-smartlink>All articles →</a></div>
-  <div class="mt-4 grid gap-4 md:grid-cols-3">
-    {% for p in posts %}
-    <article class="glass-card p-5"><span class="text-xs font-bold text-violet">{{ p.category }}</span>
-      <h3 class="mt-2 font-bold leading-snug"><a href="/blog/{{ p.slug }}" class="hover:text-coral" data-smartlink>{{ p.title }}</a></h3>
-      <p class="mt-2 line-clamp-2 text-sm text-slate-600 dark:text-slate-300">{{ p.description }}</p>
-      <p class="mt-3 text-xs text-slate-500">{{ p.date }} · {{ p.read_minutes }} min read</p></article>
-    {% endfor %}
-  </div>
 </section>
 
 <section class="mx-auto max-w-3xl px-4 py-8" aria-labelledby="faq-title">

@@ -1,0 +1,33 @@
+{# User reviews section. Import with: {% from "_comments.html" import reviews_section with context %}
+   slug is a tool slug or "blog/<post-slug>"; reviews comes from community.page_reviews(). static/js/reviews.js drives the form. #}
+{% macro reviews_section(slug, reviews, user) %}
+<section id="reviews" data-slug="{{ slug }}" class="mt-12" aria-labelledby="reviews-title">
+  <div class="flex flex-wrap items-end justify-between gap-2">
+    <h2 id="reviews-title" class="text-2xl font-bold">User Reviews &amp; Comments</h2>
+    <p id="reviews-summary" class="text-sm text-slate-500 dark:text-slate-400">
+      {% if reviews.count %}<span class="text-amber-400">★</span> {{ reviews.avg }} · {{ reviews.count }} review{{ '' if reviews.count == 1 else 's' }}{% else %}Be the first to review this page{% endif %}
+    </p>
+  </div>
+
+  <form id="review-form" class="glass-card mt-4 space-y-3 p-4" novalidate>
+    <div id="stars" role="radiogroup" aria-label="Your rating" class="flex gap-1 text-3xl">
+      {% for n in range(1, 6) %}<button type="button" class="star" data-star="{{ n }}" role="radio" aria-checked="false" aria-label="{{ n }} star{{ 's' if n > 1 }}">★</button>{% endfor %}
+    </div>
+    <input name="author_name" type="text" maxlength="40" autocomplete="name" placeholder="Your name" value="{{ user.full_name if user else '' }}" class="input h-[42px] w-full">
+    <input name="website" type="text" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px">
+    <textarea name="comment_text" rows="3" maxlength="1000" placeholder="Share your experience (at least 10 characters)" class="input w-full py-3"></textarea>
+    <div class="flex flex-wrap items-center gap-3"><button type="submit" class="btn-primary h-[42px] px-5">Post review</button><p id="review-msg" class="form-msg" style="margin:0" role="status"></p></div>
+  </form>
+
+  <ul id="review-list" class="mt-4 space-y-3">
+    {% for c in reviews.comments %}
+    <li class="glass-card p-4">
+      <div class="flex flex-wrap items-center gap-x-3 gap-y-1"><span class="font-semibold">{{ c.author_name }}</span>
+        <span class="text-amber-400" aria-label="{{ c.rating }} out of 5">{{ '★' * c.rating }}<span class="opacity-25">{{ '★' * (5 - c.rating) }}</span></span>
+        <span class="text-xs text-slate-500">{{ c.date }}</span></div>
+      <p class="mt-1.5 whitespace-pre-line text-sm text-slate-700 dark:text-slate-300">{{ c.comment_text }}</p>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endmacro %}

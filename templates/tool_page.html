@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "_macros.html" import ad, tool_card, faq_block, media_widget with context %}
+{% from "_comments.html" import reviews_section with context %}
 {% block content %}
 <div class="mx-auto max-w-6xl px-4">{{ ad('top_banner') }}</div>
 
@@ -40,6 +41,8 @@
       {{ faq_block(faqs) }}
     </section>
 
+    {{ reviews_section(tool.slug, reviews, user) }}
+
     <section class="mt-10" aria-labelledby="related-title">
       <h2 id="related-title" class="text-2xl font-bold">Related tools</h2>
       <div class="mt-4 grid gap-3 sm:grid-cols-2">{% for t in related %}{{ tool_card(t) }}{% endfor %}</div>
@@ -55,4 +58,4 @@
 </div>
 {% endblock %}
 
-{% block scripts %}{% if tool.engine not in ('media', 'mp3', 'enhance', 'tags') %}<script src="/static/js/client_tools.js" defer></script>{% endif %}{% endblock %}
+{% block scripts %}{% if tool.engine not in ('media', 'mp3', 'enhance', 'tags') %}<script src="/static/js/client_tools.js" defer></script>{% endif %}<script src="/static/js/reviews.js" defer></script>{% endblock %}

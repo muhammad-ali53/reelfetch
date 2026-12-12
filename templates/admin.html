@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="mx-auto max-w-5xl px-4 py-10">
+  <h1 class="text-3xl font-extrabold tracking-tight">Admin · Reviews</h1>
+  <p class="mt-1 text-sm text-slate-500">{{ comments|length }} most recent comments. Delete removes a comment immediately and cannot be undone.</p>
+  <div class="glass-card mt-6 overflow-x-auto">
+    <table class="w-full min-w-[40rem] text-left text-sm">
+      <thead><tr class="border-b border-black/5 text-xs uppercase tracking-wide text-slate-500 dark:border-white/10"><th class="p-3">Page</th><th class="p-3">Author</th><th class="p-3">Rating</th><th class="p-3">Comment</th><th class="p-3">Date</th><th class="p-3"></th></tr></thead>
+      <tbody id="rows">
+        {% for c in comments %}
+        <tr data-id="{{ c.id }}" class="border-b border-black/5 align-top dark:border-white/10">
+          <td class="p-3"><a class="inline-link" href="/{{ c.page_slug }}">{{ c.page_slug }}</a></td>
+          <td class="p-3 font-semibold">{{ c.author_name }}</td>
+          <td class="p-3 text-amber-400">{{ '★' * c.rating }}</td>
+          <td class="max-w-xs whitespace-pre-line p-3">{{ c.comment_text }}</td>
+          <td class="whitespace-nowrap p-3 text-slate-500">{{ c.date }}</td>
+          <td class="p-3"><button type="button" class="del h-9 rounded-lg border border-red-400/50 px-3 font-semibold text-red-500 hover:bg-red-500/10">Delete</button></td>
+        </tr>
+        {% else %}<tr><td colspan="6" class="p-6 text-center text-slate-500">No comments yet.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+  // One-click delete: remove the row only after the server confirms.
+  document.getElementById('rows').addEventListener('click', async (e) => {
+    const btn = e.target.closest('.del'); if (!btn) return;
+    const row = btn.closest('tr');
+    btn.disabled = true; btn.textContent = 'Deleting…';
+    try {
+      const res = await fetch('/api/admin/comments/' + row.dataset.id, { method: 'DELETE' });
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error?.message || 'Delete failed');
+      row.remove();
+    } catch (err) { btn.disabled = false; btn.textContent = 'Delete'; window.AliTools.toast(err.message, true); }
+  });
+</script>
+{% endblock %}
