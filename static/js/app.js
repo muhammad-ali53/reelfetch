@@ -66,10 +66,13 @@
     modal.classList.add('open');
     document.body.style.overflow = 'hidden';
     if (id === 'auth-modal') showAuthPane(tab || 'login');
+    if (id === 'search-modal') searchOpened();
   }
   function closeModals() {
     $$('.modal.open').forEach((m) => m.classList.remove('open'));
     document.body.style.overflow = '';
+    // A hidden input can keep focus for a frame, which made the '/' search shortcut think you were still typing.
+    if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
   }
 
   document.addEventListener('click', (e) => {
@@ -82,6 +85,63 @@
   if ($('#drawer-open')) $('#drawer-open').addEventListener('click', () => setDrawer(true));
   if ($('#drawer-close')) $('#drawer-close').addEventListener('click', () => setDrawer(false));
   if (drawerBackdrop) drawerBackdrop.addEventListener('click', () => setDrawer(false));
+
+
+  // ------------------------------------------------------------------ 3b. Ctrl+K tool search
+  const toolsIndex = (() => { try { return JSON.parse($('#tools-index').textContent); } catch (_) { return []; } })();
+  const search = { sel: 0, hits: [] };
+  function renderSearch(query) {
+    const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
+    const rank = (t) => {
+      const hay = `${t.name} ${t.tagline} ${t.category} ${t.platform} ${t.badge} ${t.slug.replace(/-/g, ' ')}`.toLowerCase();
+      if (!terms.every((w) => hay.includes(w))) return 9;
+      return t.name.toLowerCase().includes(terms[0] || '') ? 0 : 1; // name matches first
+    };
+    search.hits = toolsIndex.map((t) => ({ t, r: rank(t) })).filter((x) => x.r < 9).sort((a, b) => a.r - b.r).map((x) => x.t).slice(0, 12);
+    search.sel = 0;
+    const ul = $('#search-results');
+    ul.innerHTML = '';
+    if (!search.hits.length) {
+      ul.append(Object.assign(document.createElement('li'), { className: 'p-4 text-sm text-slate-500', textContent: `No tools match "${query}".` }));
+      return;
+    }
+    search.hits.forEach((t, i) => {
+      const li = document.createElement('li');
+      li.setAttribute('role', 'option');
+      const a = Object.assign(document.createElement('a'), { href: `/${t.slug}`, className: 'search-item' });
+      const ico = Object.assign(document.createElement('span'), { className: 'ico' });
+      ico.style.cssText = `background:${t.color}1f;color:${t.color}`;
+      ico.textContent = t.name[0];
+      const text = document.createElement('span');
+      text.append(Object.assign(document.createElement('span'), { className: 'block font-semibold', textContent: t.name }),
+        Object.assign(document.createElement('span'), { className: 'block text-xs text-slate-500', textContent: `${t.tagline} · ${t.category}` }));
+      a.append(ico, text); li.append(a); ul.append(li);
+      a.addEventListener('mouseenter', () => { search.sel = i; markSearch(); });
+    });
+    markSearch();
+  }
+  function markSearch() {
+    $$('#search-results .search-item').forEach((el, i) => {
+      el.classList.toggle('is-sel', i === search.sel);
+      el.parentElement.setAttribute('aria-selected', String(i === search.sel));
+      if (i === search.sel) el.scrollIntoView({ block: 'nearest' });
+    });
+  }
+  // Focus immediately (the modal is already displayed), so letters typed right after Ctrl+K are never lost.
+  function searchOpened() { const input = $('#search-input'); input.value = ''; renderSearch(''); input.focus(); }
+  if ($('#search-input')) {
+    $('#search-input').addEventListener('input', (e) => renderSearch(e.target.value));
+    $('#search-input').addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowDown') { e.preventDefault(); search.sel = Math.min(search.sel + 1, search.hits.length - 1); markSearch(); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); search.sel = Math.max(search.sel - 1, 0); markSearch(); }
+      else if (e.key === 'Enter' && search.hits[search.sel]) { e.preventDefault(); location.href = `/${search.hits[search.sel].slug}`; }
+    });
+  }
+  document.addEventListener('keydown', (e) => {
+    const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openModal('search-modal'); }
+    else if (e.key === '/' && !typing && !$('.modal.open')) { e.preventDefault(); openModal('search-modal'); }
+  });
 
   // ------------------------------------------------------------------ 4. auth + profile
   const auth = { agreed: false, email: '', pane: 'login' };
@@ -240,8 +300,16 @@
   }
   function watchAdBoxes() {
     $$('.ad-box').forEach((box) => {
-      const check = () => { if (hasLiveAd(box)) box.classList.add('is-live'); };
-      new MutationObserver(check).observe(box, { childList: true, subtree: true, attributes: true });
+      let observer;
+      const check = () => {
+        // Guard first: classList.add() on an existing class still queues a mutation record, so an
+        // unguarded check inside an attribute observer re-triggers itself forever and freezes the page.
+        if (box.classList.contains('is-live') || !hasLiveAd(box)) return;
+        box.classList.add('is-live');
+        if (observer) observer.disconnect();
+      };
+      observer = new MutationObserver(check);
+      observer.observe(box, { childList: true, subtree: true, attributes: true, attributeFilter: ['width', 'height', 'src', 'style'] });
       box.addEventListener('load', check, true);
       let tries = 0;
       const timer = setInterval(() => { check(); if (box.classList.contains('is-live') || ++tries > 15) clearInterval(timer); }, 1000);
@@ -397,12 +465,13 @@
       wrap: q('#progress-wrap'), bar: q('#progress-bar'), label: q('#progress-label'), pct: q('#progress-pct'),
       tagsList: q('#tags-list'), copyTags: q('#copy-tags'),
     };
-    const state = { url: '', format: engine === 'mp3' ? 'mp3' : 'mp4', busy: false, tags: [], title: 'video' };
+    const state = { url: '', format: engine === 'mp3' ? 'mp3' : 'mp4', busy: false, blocked: false, tags: [], title: 'video' };
 
     function setBusy(busy) {
       state.busy = busy;
       el.fetchBtn.disabled = busy;
-      if (el.download) el.download.disabled = busy;
+      // `blocked` (clip too long to enhance) must survive the busy/idle toggling that wraps every request
+      if (el.download) el.download.disabled = busy || state.blocked;
     }
     function progress(pct, stage, extra) {
       el.wrap.classList.remove('hidden');
@@ -441,7 +510,8 @@
       } else {
         el.wrap.classList.add('hidden');
         const tooLong = engine === 'enhance' && info.duration && info.duration >= 60;
-        el.download.disabled = !!tooLong;
+        state.blocked = !!tooLong;
+        el.download.disabled = state.blocked;
         if (tooLong) toast('Enhance only works on clips under 60 seconds.', true);
         renderControls();
       }
