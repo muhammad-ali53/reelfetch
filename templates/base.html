@@ -6,11 +6,16 @@
   <title>{{ meta.title }}</title>
   <meta name="google-site-verification" content="{{ GOOGLE_SITE_VERIFICATION }}" />
   <meta name="description" content="{{ meta.description }}">
-  <meta name="theme-color" content="#09090b">
+  <meta name="theme-color" content="#ffffff">
   {% if meta.noindex %}<meta name="robots" content="noindex,nofollow">{% endif %}
   <link rel="canonical" href="{{ meta.canonical }}">
   <link rel="icon" href="{{ meta.favicon or '/static/icons/favicon.svg' }}" type="image/svg+xml">
   <link rel="manifest" href="/static/manifest.json">
+  <!-- hreflang: ?lang=xx switches the page language on load (see static/js/i18n.js) -->
+  <link rel="alternate" hreflang="x-default" href="{{ meta.canonical }}">
+  <link rel="alternate" hreflang="en" href="{{ meta.canonical }}">
+  {% for code in ['ur', 'hi', 'ar', 'es', 'fr', 'pt', 'tr', 'id'] %}<link rel="alternate" hreflang="{{ code }}" href="{{ meta.canonical }}{{ '&' if '?' in meta.canonical else '?' }}lang={{ code }}">
+  {% endfor %}
   <meta property="og:type" content="{{ meta.og_type }}">
   <meta property="og:site_name" content="{{ SITE_NAME }}">
   <meta property="og:title" content="{{ meta.title }}">
@@ -26,120 +31,127 @@
   <script>
     // Apply the saved theme before first paint (no light flash).
     (function () { try { var s = localStorage.getItem('rf-theme');
-      var d = s ? s === 'dark' : true; /* dark-first */
+      var d = s ? s === 'dark' : false; /* light-first; dark is switched on in Settings */
       document.documentElement.classList.toggle('dark', d); } catch (e) {} })();
   </script>
   <script src="https://cdn.tailwindcss.com"></script>
-  <script>tailwind.config = { darkMode: 'class', theme: { extend: { fontFamily: { sans: ['Outfit', 'ui-sans-serif', 'system-ui', 'sans-serif'] }, colors: { brand: '#6366f1', brand2: '#818cf8' } } } };</script>
+  <script>tailwind.config = { darkMode: 'class', theme: { extend: { fontFamily: { sans: ['Outfit', 'ui-sans-serif', 'system-ui', 'sans-serif'] }, colors: { brand: '#dc2626', brand2: '#ef4444' } } } };</script>
   <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/static/css/style.css">
 </head>
 
 <body class="min-h-screen font-sans antialiased">
-  <div class="bg-blobs" aria-hidden="true"></div>
+  <div id="google_translate_element" aria-hidden="true"></div>
   <script id="tools-index" type="application/json">{{ tools_index|tojson }}</script>
   <script id="boot" type="application/json">{{ {"user": user, "google": auth_options.google, "freeLimit": auth_options.free_limit, "smartlink": smartlink}|tojson }}</script>
 
-  <!-- Navbar: identical on every page -->
-  <header class="glass sticky top-0 z-50 border-b border-black/5 dark:border-white/10">
-    <div class="mx-auto flex max-w-6xl items-center gap-2 px-4 py-3">
-      <button id="drawer-open" type="button" aria-label="Open menu" class="grid h-10 w-10 place-items-center rounded-xl hover:bg-black/5 dark:hover:bg-white/10 lg:hidden">
-        <svg class="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
-      </button>
-      <a href="/" class="flex items-center gap-2 text-xl font-extrabold tracking-tight"><img src="/static/icons/favicon.svg" alt="" width="30" height="30"><span>Ali<span class="text-brand">Tools</span></span></a>
+  {% set langs = [('en', 'English'), ('ur', 'اردو'), ('hi', 'हिन्दी'), ('ar', 'العربية'), ('es', 'Español'), ('fr', 'Français'), ('pt', 'Português'), ('tr', 'Türkçe'), ('id', 'Bahasa Indonesia')] %}
+  {% set mono %}<svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="8" fill="#dc2626"/><path fill="#fff" fill-rule="evenodd" d="M32 12 50 52h-8.5L38.2 44H25.8L22.5 52H14zM32 26l3.4 10h-6.8z"/></svg>{% endset %}
 
-      <nav class="ml-4 hidden items-center gap-1 text-sm font-semibold lg:flex" aria-label="Main">
+  <!-- Navbar: identical on every page. Right side holds only LOG IN / SIGN UP (or the profile menu). -->
+  <header class="site-header">
+    <div class="container-x header-row">
+      <button id="drawer-open" type="button" class="icon-btn lg:hidden" aria-label="Open menu">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+      <a href="/" class="brand notranslate" translate="no" aria-label="AliTools home">{{ mono }}<span class="wordmark hidden md:inline">ALITOOLS</span></a>
+
+      <nav class="nav-main hidden lg:flex" aria-label="Main">
         {% for c in categories %}{% set feat = (c.tools|selectattr('slug', 'equalto', c.featured)|list|first) %}
         <div class="mega">
-          <button type="button" class="btn-ghost !gap-1 !px-3" aria-haspopup="true">{{ c.name }}
-            <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="m6 9 6 6 6-6"/></svg></button>
-          <!-- Edge-to-edge panel: it is positioned against the sticky header, so it spans the full viewport width -->
-          <div class="mega-panel"><div class="mx-auto grid max-w-6xl gap-8 px-6 py-8 lg:grid-cols-[1fr_320px]">
+          <button type="button" class="nav-link" aria-haspopup="true">{{ c.name }}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="m6 9 6 6 6-6"/></svg></button>
+          <div class="mega-panel"><div class="container-x mega-grid">
             <div>
-              <p class="text-xs font-bold uppercase tracking-wider text-slate-500">{{ c.name }}</p>
-              <p class="mt-1 text-sm font-normal text-slate-500 dark:text-slate-400">{{ c.blurb }}</p>
-              <div class="mt-5 grid gap-1 sm:grid-cols-2 xl:grid-cols-3">
-                {% for t in c.tools %}<a class="mega-link !items-start" href="/{{ t.slug }}"><span class="ico" style="background:{{ t.color }}1f;color:{{ t.color }}">{{ t.svg|safe }}</span>
-                  <span><span class="block">{{ t.name }}</span><span class="block text-xs font-normal text-slate-500 dark:text-slate-400">{{ t.tagline }}</span></span></a>{% endfor %}
-              </div>
+              <p class="eyebrow">{{ c.name }}</p><p class="mt-1 text-sm muted">{{ c.blurb }}</p>
+              <div class="mega-links">{% for t in c.tools %}<a class="mega-link" href="/{{ t.slug }}"><span class="ico" style="background:{{ t.color }}1a;color:{{ t.color }}">{{ t.svg|safe }}</span><span><span class="block">{{ t.name }}</span><span class="sub">{{ t.tagline }}</span></span></a>{% endfor %}</div>
             </div>
-            <a href="/{{ feat.slug }}" class="mega-feature" style="--c:{{ feat.color }}">
-              <span class="text-xs font-bold uppercase tracking-wider" style="color:{{ feat.color }}">Featured</span>
-              <span class="mt-3 grid h-12 w-12 place-items-center rounded-xl [&>svg]:h-6 [&>svg]:w-6" style="background:{{ feat.color }}26;color:{{ feat.color }}">{{ feat.svg|safe }}</span>
+            <a href="/{{ feat.slug }}" class="mega-feature">
+              <span class="eyebrow">Featured</span>
               <span class="mt-3 block text-lg font-bold">{{ feat.name }}</span>
-              <span class="mt-1 block text-sm font-normal text-slate-500 dark:text-slate-400">{{ feat.description|truncate(120) }}</span>
-              <span class="btn-primary mt-4 w-fit">Open tool →</span>
+              <span class="mt-1 block text-sm muted">{{ feat.description|truncate(110) }}</span>
+              <span class="btn-secondary mt-4">Open tool →</span>
             </a>
           </div></div>
         </div>
         {% endfor %}
-        <a href="/blog" class="btn-ghost !px-3">Blog</a>
+        <a href="/blog" class="nav-link">Blog</a>
       </nav>
 
-      <div class="ml-auto flex items-center gap-1.5">
-        <button type="button" data-open="search-modal" class="btn-secondary !px-3" aria-label="Search tools (Ctrl+K)">
-          <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-          <span class="hidden text-slate-500 md:inline">Search</span><kbd class="hidden rounded border border-black/10 px-1.5 py-0.5 text-[10px] font-semibold text-slate-500 dark:border-white/15 md:inline">Ctrl K</kbd></button>
-        <button type="button" data-open="pro-modal" class="btn-secondary px-3"><span class="text-amber-400">★</span> Pro<span class="hidden sm:inline"> Access</span></button>
-        <button id="theme-toggle" type="button" aria-label="Toggle dark mode" class="grid h-10 w-10 place-items-center rounded-xl hover:bg-black/5 dark:hover:bg-white/10">
-          <svg class="h-5 w-5 dark:hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
-          <svg class="hidden h-5 w-5 dark:block" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4m11.4-11.4 1.4-1.4"/></svg>
-        </button>
+      <div class="header-actions">
+        <button id="m-search-open" type="button" class="icon-btn lg:hidden" aria-label="Search tools" aria-expanded="false">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button>
         {% if user %}
         <details class="user-menu relative">
-          <summary aria-label="Account menu" class="grid h-10 w-10 place-items-center overflow-hidden rounded-full bg-gradient-to-br from-brand to-brand2 font-bold text-white">
-            {% if user.avatar_url %}<img src="{{ user.avatar_url }}" alt="" referrerpolicy="no-referrer" class="h-full w-full object-cover">{% else %}{{ (user.full_name or user.email)[:1]|upper }}{% endif %}
-          </summary>
-          <div class="absolute right-0 mt-2 w-56 rounded-2xl border border-black/5 bg-white p-2 text-sm shadow-xl dark:border-white/10 dark:bg-[#17182e]">
+          <summary aria-label="Account menu" class="grid h-11 w-11 place-items-center overflow-hidden rounded-full bg-brand font-bold text-white">
+            {% if user.avatar_url %}<img src="{{ user.avatar_url }}" alt="" referrerpolicy="no-referrer" class="h-full w-full object-cover">{% else %}{{ (user.full_name or user.email)[:1]|upper }}{% endif %}</summary>
+          <div class="absolute right-0 mt-2 w-60 rounded-xl border p-2 text-sm shadow-xl" style="background:var(--bg);border-color:var(--border)">
             <p class="truncate px-3 py-1.5 font-semibold">{{ user.full_name or user.email }}</p>
-            <p class="px-3 pb-2 text-xs text-slate-500">{{ 'Pro plan' if user.plan == 'pro' else 'Free plan' }}</p>
-            <a href="/profile" class="block rounded-lg px-3 py-2 hover:bg-black/5 dark:hover:bg-white/10">Profile &amp; usage</a>
-            <button type="button" data-action="logout" class="block w-full rounded-lg px-3 py-2 text-left text-red-500 hover:bg-black/5 dark:hover:bg-white/10">Log out</button>
+            <p class="px-3 pb-2 text-xs muted">{{ 'Pro plan' if user.plan == 'pro' else 'Free plan' }}</p>
+            <a href="/profile" class="block rounded-lg px-3 py-2 hover:bg-slate-100 dark:hover:bg-white/10">Profile &amp; settings</a>
+            <button type="button" data-action="logout" class="block w-full rounded-lg px-3 py-2 text-left text-brand hover:bg-slate-100 dark:hover:bg-white/10">Log out</button>
           </div>
         </details>
         {% else %}
-        <button type="button" data-open="auth-modal" data-tab="login" class="btn-ghost hidden sm:inline-flex">Log in</button>
-        <button type="button" data-open="auth-modal" data-tab="register" class="btn-primary">Sign up</button>
+        <button type="button" data-open="auth-modal" data-tab="login" class="btn-secondary btn-nav">Log in</button>
+        <button type="button" data-open="auth-modal" data-tab="register" class="btn-primary btn-nav">Sign up</button>
         {% endif %}
       </div>
+
+      <div id="m-search" class="m-search" hidden>
+        <input id="m-search-input" type="text" autocomplete="off" spellcheck="false" aria-label="Search tools" placeholder="Search {{ tools_index|length }} tools…" class="input">
+        <button id="m-search-close" type="button" class="icon-btn" aria-label="Close search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      </div>
+      <ul id="m-search-results" class="m-search-results" role="listbox" hidden></ul>
     </div>
   </header>
 
-  <!-- Mobile drawer -->
+  <!-- Mobile drawer: tools, plus the settings that no longer live in the header -->
   <div id="drawer-backdrop" class="drawer-backdrop"></div>
   <aside id="drawer" class="drawer" aria-label="Menu">
-    <div class="mb-3 flex items-center justify-between"><span class="text-lg font-extrabold">Ali<span class="text-brand">Tools</span></span>
-      <button id="drawer-close" type="button" aria-label="Close menu" class="grid h-9 w-9 place-items-center rounded-lg hover:bg-black/5 dark:hover:bg-white/10">✕</button></div>
+    <div class="mb-2 flex items-center justify-between"><span class="brand notranslate" translate="no">{{ mono }}<span class="wordmark">ALITOOLS</span></span>
+      <button id="drawer-close" type="button" class="icon-btn" aria-label="Close menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
     {% for c in categories %}
-    <details class="border-b border-black/5 py-1 dark:border-white/10" {{ 'open' if loop.first }}>
-      <summary class="cursor-pointer py-2 font-bold">{{ c.name }}</summary>
-      <div class="pb-2">{% for t in c.tools %}<a class="mega-link" href="/{{ t.slug }}"><span class="ico" style="background:{{ t.color }}1f;color:{{ t.color }}">{{ t.svg|safe }}</span>{{ t.name }}</a>{% endfor %}</div>
+    <details class="acc" {{ 'open' if loop.first }}><summary>{{ c.name }}</summary>
+      <div class="pb-3">{% for t in c.tools %}<a class="mega-link" href="/{{ t.slug }}"><span class="ico" style="background:{{ t.color }}1a;color:{{ t.color }}">{{ t.svg|safe }}</span><span>{{ t.name }}</span></a>{% endfor %}</div>
     </details>
     {% endfor %}
-    <a href="/blog" class="block border-b border-black/5 py-3 font-bold dark:border-white/10">Blog</a>
-    {% if not user %}<button type="button" data-open="auth-modal" data-tab="login" class="btn-secondary mt-3 w-full">Log in</button>{% endif %}
+    <a href="/blog" class="acc block py-4 font-bold" style="display:block">Blog</a>
+    <p class="eyebrow mt-8">Settings</p>
+    <div class="mt-3 space-y-3">
+      <div class="seg" role="group" aria-label="Theme"><button type="button" data-theme-set="light">Light</button><button type="button" data-theme-set="dark">Dark</button></div>
+      <select class="input w-full" data-lang-select aria-label="Language" translate="no">{% for code, name in langs %}<option value="{{ code }}">{{ name }}</option>{% endfor %}</select>
+      <div class="glass-card p-4"><p class="font-bold">Upgrade to Pro</p><p class="mt-1 text-sm muted">Unlimited downloads and no ads.</p>
+        <p class="mt-1 text-sm"><strong>$4.99/mo</strong> · <strong>PKR 999/mo</strong></p>
+        <button type="button" data-open="pro-modal" class="btn-primary mt-3 w-full">Upgrade</button></div>
+      <a href="/terms" class="foot-link block text-sm">Terms &amp; Conditions</a>
+    </div>
   </aside>
 
   <main id="main">{% block content %}{% endblock %}</main>
 
-  <footer class="mt-8 border-t border-black/5 dark:border-white/10">
-    <div class="mx-auto grid max-w-6xl gap-10 px-4 py-12 sm:grid-cols-2 lg:grid-cols-[1.4fr_1fr_1fr_1fr]">
+  <footer class="mt-8 border-t" style="border-color:var(--border);background:var(--surface-2)">
+    <div class="container-x grid gap-10 py-14 sm:grid-cols-2 lg:grid-cols-[1.3fr_1fr_1fr_1fr]">
       <div>
-        <a href="/" class="flex items-center gap-2 text-lg font-extrabold"><img src="/static/icons/favicon.svg" alt="" width="26" height="26">Ali<span class="text-brand">Tools</span></a>
-        <p class="mt-3 max-w-xs text-sm text-slate-500 dark:text-slate-400">Free, fast tools for creators: download and convert videos, edit images and make print-ready photos. Image tools run privately in your browser.</p>
-        <p class="mt-4 inline-flex items-center gap-2 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs font-semibold text-emerald-600 dark:text-emerald-400">
-          <span class="relative flex h-2 w-2"><span class="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75"></span><span class="relative inline-flex h-2 w-2 rounded-full bg-emerald-500"></span></span>
+        <a href="/" class="brand notranslate" translate="no">{{ mono }}<span class="wordmark">ALITOOLS</span></a>
+        <p class="mt-4 max-w-xs text-sm muted">Free tools for creators: download and convert videos, edit images and make print-ready photos. Image tools run privately in your browser.</p>
+        <p class="mt-4 inline-flex items-center gap-2 text-xs font-semibold" style="color:var(--accent)">
+          <span class="relative flex h-2 w-2"><span class="absolute inline-flex h-full w-full animate-ping rounded-full opacity-60" style="background:var(--accent)"></span><span class="relative inline-flex h-2 w-2 rounded-full" style="background:var(--accent)"></span></span>
           All {{ categories|map(attribute='tools')|map('length')|sum }} Tools Operational</p>
         {% if community_links %}<div class="mt-4 flex flex-wrap gap-2">{% for l in community_links %}<a class="pill-sm" href="{{ l.url }}" target="_blank" rel="noopener" data-smartlink>{{ l.svg|safe }}{{ l.label }}</a>{% endfor %}</div>{% endif %}
       </div>
-      <nav aria-label="Video and audio tools"><p class="text-sm font-bold">Popular Video &amp; Audio Tools</p>
-        <ul class="mt-3 space-y-2 text-sm">{% for t in categories[0].tools + categories[1].tools %}<li><a class="foot-link" href="/{{ t.slug }}">{{ t.name }}</a></li>{% endfor %}</ul></nav>
-      <nav aria-label="Studio and image tools"><p class="text-sm font-bold">Studio &amp; Image Tools</p>
-        <ul class="mt-3 space-y-2 text-sm">{% for t in categories[2].tools %}<li><a class="foot-link" href="/{{ t.slug }}">{{ t.name }}</a></li>{% endfor %}</ul></nav>
-      <nav aria-label="Resources and legal"><p class="text-sm font-bold">Resources &amp; Legal</p>
-        <ul class="mt-3 space-y-2 text-sm"><li><a class="foot-link" href="/blog">Blog</a></li><li><a class="foot-link" href="/contact">Contact</a></li><li><a class="foot-link" href="/privacy">Privacy Policy</a></li><li><a class="foot-link" href="/terms">Terms of Service</a></li><li><a class="foot-link" href="/dmca">DMCA</a></li><li><a class="foot-link" href="/admin">Admin</a></li></ul></nav>
+      <nav aria-label="Video and audio tools"><p class="eyebrow">Video &amp; Audio</p>
+        <ul class="mt-4 space-y-2.5 text-sm">{% for t in categories[0].tools + categories[1].tools %}<li><a class="foot-link" href="/{{ t.slug }}">{{ t.name }}</a></li>{% endfor %}</ul></nav>
+      <nav aria-label="Studio and image tools"><p class="eyebrow">Studio &amp; Image</p>
+        <ul class="mt-4 space-y-2.5 text-sm">{% for t in categories[2].tools %}<li><a class="foot-link" href="/{{ t.slug }}">{{ t.name }}</a></li>{% endfor %}</ul></nav>
+      <nav aria-label="Resources and legal"><p class="eyebrow">Resources &amp; Legal</p>
+        <ul class="mt-4 space-y-2.5 text-sm"><li><a class="foot-link" href="/blog">Blog</a></li><li><a class="foot-link" href="/contact">Contact</a></li><li><a class="foot-link" href="/privacy">Privacy Policy</a></li><li><a class="foot-link" href="/terms">Terms of Service</a></li><li><a class="foot-link" href="/dmca">DMCA</a></li><li><a class="foot-link" href="/admin">Admin</a></li></ul></nav>
     </div>
-    <div class="border-t border-black/5 py-5 text-center text-sm text-slate-500 dark:border-white/10 dark:text-slate-400">© <span id="year">2026</span> {{ SITE_NAME }} — {{ FOOTER_CREDIT }}</div>
+    <div class="border-t" style="border-color:var(--border)"><div class="container-x flex flex-col gap-4 py-5 text-sm muted sm:flex-row sm:items-center sm:justify-between">
+      <p>© <span id="year">2026</span> {{ SITE_NAME }} — {{ FOOTER_CREDIT }}</p>
+      <div class="flex items-center gap-3">
+        <div class="seg" style="width:150px" role="group" aria-label="Theme"><button type="button" data-theme-set="light">Light</button><button type="button" data-theme-set="dark">Dark</button></div>
+        <select class="input" style="width:170px" data-lang-select aria-label="Language" translate="no">{% for code, name in langs %}<option value="{{ code }}">{{ name }}</option>{% endfor %}</select>
+      </div>
+    </div></div>
   </footer>
 
   <!-- Login / Sign up modal. Tabs: login, register, otp. The sign-up tab is gated by Agree / Disagree. -->
@@ -199,6 +211,7 @@
     <div class="modal-card">
       <button type="button" class="modal-x" data-close aria-label="Close">✕</button>
       <h2 id="pro-title" class="text-xl font-extrabold">Free vs Pro</h2>
+      <p class="mt-1 text-sm muted"><strong>$4.99/mo</strong> or <strong>PKR 999/mo</strong></p>
       <table class="mt-4 w-full text-sm">
         <thead><tr class="text-left"><th class="pb-2"></th><th class="pb-2">Free</th><th class="pb-2 text-brand">Pro</th></tr></thead>
         <tbody class="[&_td]:border-t [&_td]:border-black/5 [&_td]:py-2.5 dark:[&_td]:border-white/10">
@@ -235,6 +248,7 @@
 
   <div id="toast" class="toast" role="alert" aria-live="assertive"></div>
 
+  <script src="/static/js/i18n.js" defer></script>
   <script src="/static/js/app.js" defer></script>
   {% block scripts %}{% endblock %}
 </body>

@@ -1,65 +1,69 @@
 {% extends "base.html" %}
 {% from "_macros.html" import ad, tool_card, faq_block with context %}
 {% block content %}
-<div class="mx-auto max-w-6xl px-4">{{ ad('top_banner') }}</div>
+{% set all_tools = categories|map(attribute='tools')|sum(start=[]) %}
+{% set popular = ['tiktok-video-downloader', 'youtube-video-downloader', 'instagram-reels-downloader', 'youtube-to-mp3', 'passport-photo-maker', 'background-remover'] %}
+<div class="container-x">{{ ad('top_banner') }}</div>
 
-<section class="mx-auto max-w-6xl px-4 pb-6 pt-8 text-center" aria-labelledby="hero-title">
-  <p class="mx-auto inline-block rounded-full bg-brand2/10 px-3 py-1 text-xs font-bold text-brand2">19 free tools · no install</p>
-  <h1 id="hero-title" class="mx-auto mt-4 max-w-3xl text-4xl font-extrabold leading-[1.05] tracking-tight sm:text-6xl">Every creator tool you need, in one place.</h1>
-  <p class="mx-auto mt-4 max-w-xl text-lg text-slate-600 dark:text-slate-300">Download videos, convert to MP3, make passport photos, remove backgrounds and more. Image tools run privately in your browser.</p>
-
-  <!-- Quick downloader: app.js detects the platform and opens the matching tool page with the link filled in -->
-  <form id="quick-form" class="glass-card mx-auto mt-8 max-w-2xl p-3" novalidate>
+<section class="hero container-x" aria-labelledby="hero-title">
+  <h1 id="hero-title">Download, convert and create with free online tools.</h1>
+  <p class="lead">Save videos from TikTok, YouTube and more, turn links into MP3, and edit images privately in your browser.</p>
+  <!-- Quick downloader: app.js finds the platform and opens the matching tool with the link filled in -->
+  <form id="quick-form" class="hero-form" novalidate>
     <label for="quick-input" class="sr-only">Video link</label>
-    <div class="flex flex-col gap-2 sm:flex-row">
-      <input id="quick-input" type="text" inputmode="url" autocomplete="off" placeholder="Paste a TikTok, YouTube, Instagram, Facebook, X or Pinterest link" class="input h-14 flex-1 text-base">
-      <button type="submit" class="btn-primary h-14 sm:w-40" data-smartlink>Download</button>
-    </div>
-    <p id="quick-msg" class="form-msg err text-left"></p>
+    <input id="quick-input" class="input" type="text" inputmode="url" autocomplete="off" placeholder="Paste a video link…">
+    <button type="submit" class="btn-primary" data-smartlink>Download</button>
   </form>
-  <ul class="mt-4 flex flex-wrap justify-center gap-2 text-sm font-semibold">
-    {% for c in categories if c.name == 'Video Tools' %}{% for t in c.tools %}
-    <li><a class="chip [&>svg]:h-4 [&>svg]:w-4" href="/{{ t.slug }}" style="color:{{ t.color }}">{{ t.svg|safe }}<span class="text-slate-700 dark:text-slate-200">{{ t.platform }}</span></a></li>
-    {% endfor %}{% endfor %}
-  </ul>
+  <p id="quick-msg" class="form-msg err"></p>
+  <nav class="platform-links" aria-label="Supported platforms">
+    {% for t in categories[0].tools %}<a href="/{{ t.slug }}">{{ t.svg|safe }}{{ t.platform }}</a>{% endfor %}
+  </nav>
 </section>
 
-{# Featured guides: the newest article gets the big card, the rest sit beside it #}
-{% set feat = posts[0] %}
-<section class="mx-auto max-w-6xl px-4 py-8" aria-labelledby="blog-title">
-  <div class="flex items-end justify-between"><h2 id="blog-title" class="text-2xl font-bold">Featured guides</h2><a href="/blog" class="text-sm font-semibold text-brand" data-smartlink>All articles →</a></div>
-  <div class="mt-4 grid gap-4 lg:grid-cols-[1.4fr_1fr]">
-    <a href="/blog/{{ feat.slug }}" data-smartlink class="glass-card group flex flex-col justify-end p-6 sm:p-8" style="min-height:20rem;background:linear-gradient(160deg,color-mix(in srgb,var(--brand) 22%,var(--surface)),var(--surface) 75%)">
-      <span class="text-xs font-bold uppercase tracking-wider text-brand">{{ feat.category }} · Featured</span>
-      <h3 class="mt-2 text-2xl font-extrabold leading-tight group-hover:text-brand sm:text-3xl">{{ feat.title }}</h3>
-      <p class="mt-3 text-sm text-slate-600 dark:text-slate-300">{{ feat.description }}</p>
-      <p class="mt-4 text-xs text-slate-500">{{ feat.date }} · {{ feat.read_minutes }} min read</p>
-    </a>
-    <div class="grid gap-4">
-      {% for p in posts[1:] %}
-      <article class="glass-card p-5"><span class="text-xs font-bold text-brand">{{ p.category }}</span>
-        <h3 class="mt-1.5 font-bold leading-snug"><a href="/blog/{{ p.slug }}" class="hover:text-brand" data-smartlink>{{ p.title }}</a></h3>
-        <p class="mt-1.5 line-clamp-2 text-sm text-slate-600 dark:text-slate-300">{{ p.description }}</p>
-        <p class="mt-2 text-xs text-slate-500">{{ p.date }} · {{ p.read_minutes }} min read</p></article>
-      {% endfor %}
-    </div>
+<section class="section container-x" aria-labelledby="popular-title">
+  <div class="flex items-end justify-between gap-4">
+    <h2 id="popular-title" class="section-title">Most popular tools</h2>
+    <button type="button" data-open="search-modal" class="hidden text-sm font-semibold text-brand md:inline">Browse all {{ all_tools|length }} tools →</button>
+  </div>
+  <div class="tool-grid">
+    {% for slug in popular %}{% for t in all_tools if t.slug == slug %}{{ tool_card(t) }}{% endfor %}{% endfor %}
+  </div>
+  <!-- Phones: the same tools as tidy expandable rows instead of a wall of cards -->
+  <div class="mt-6 md:hidden">
+    {% for c in categories %}
+    <details class="acc"><summary><span>{{ c.name }} <span class="muted ml-1 text-sm font-normal">{{ c.tools|length }} tools</span></span></summary>
+      <div class="pb-3">{% for t in c.tools %}<a class="mega-link" href="/{{ t.slug }}"><span class="ico" style="background:{{ t.color }}1a;color:{{ t.color }}">{{ t.svg|safe }}</span><span><span class="block">{{ t.name }}</span><span class="sub">{{ t.tagline }}</span></span></a>{% endfor %}</div>
+    </details>
+    {% endfor %}
   </div>
 </section>
 
-<section class="mx-auto max-w-6xl px-4 py-8" aria-labelledby="tools-title">
-  <h2 id="tools-title" class="text-2xl font-bold">All tools</h2>
-  {% for c in categories %}
-  <div id="{{ c.anchor }}" class="mt-8 scroll-mt-24">
-    <h3 class="text-lg font-bold">{{ c.name }}</h3>
-    <p class="text-sm text-slate-500 dark:text-slate-400">{{ c.blurb }}</p>
-    <div class="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{% for t in c.tools %}{{ tool_card(t) }}{% endfor %}</div>
-  </div>
-  {% if loop.index == 2 %}{{ ad('middle_banner') }}{% endif %}
-  {% endfor %}
+{{ ad('middle_banner') }}
+
+<section class="section container-x" aria-labelledby="overview-title">
+  <article class="editorial">
+    <h2 id="overview-title">One place for everyday video, audio and image jobs</h2>
+    <p>AliTools is a set of {{ all_tools|length }} free online tools for creators, students and small businesses. Instead of installing a separate app for each job, you open a tool, add a link or a file, and download the result. Most tools run directly in your browser, so your images are never uploaded to our servers.</p>
+    <h3>Video and audio</h3>
+    <p>Paste a public link into the <a class="inline-link" href="/tiktok-video-downloader">TikTok</a>, <a class="inline-link" href="/youtube-video-downloader">YouTube</a>, <a class="inline-link" href="/instagram-reels-downloader">Instagram</a>, <a class="inline-link" href="/facebook-video-downloader">Facebook</a>, <a class="inline-link" href="/twitter-video-downloader">X</a> or <a class="inline-link" href="/pinterest-video-downloader">Pinterest</a> downloader to save a video as MP4. When you only need the sound, <a class="inline-link" href="/youtube-to-mp3">YouTube to MP3</a> and the <a class="inline-link" href="/video-to-mp3">video to MP3 converter</a> produce 128 or 320 kbps audio. Short clips that look soft can be upscaled and sharpened to 2K or 4K with the <a class="inline-link" href="/video-enhancer">video enhancer</a>. Please download only content you own or have permission to save.</p>
+    <h3>Photos and graphics</h3>
+    <p>The <a class="inline-link" href="/passport-photo-maker">Passport Photo Maker</a> crops to official sizes, swaps the background and prints a ready-to-cut sheet. The <a class="inline-link" href="/background-remover">background remover</a>, <a class="inline-link" href="/image-enhancer">image enhancer</a>, <a class="inline-link" href="/image-compressor">compressor</a>, <a class="inline-link" href="/image-converter">converter</a> and <a class="inline-link" href="/image-resizer">resizer</a> cover the everyday edits. To plan and publish, use the <a class="inline-link" href="/youtube-thumbnail-downloader">thumbnail downloader</a>, <a class="inline-link" href="/qr-code-generator">QR code generator</a>, <a class="inline-link" href="/video-tag-extractor">video tag extractor</a> and <a class="inline-link" href="/word-counter">word counter</a>.</p>
+    <h3>Private by design</h3>
+    <p>Image, QR code, passport photo and text tools process files on your own device. Downloaded videos are removed from our server as soon as you save them. You can use everything without an account; a free account raises your daily download limit, and Pro removes it.</p>
+    <h3>Learn the workflow</h3>
+    <p>Our guides show the tools in real use. Start with <a class="inline-link" href="/blog/passport-photo-at-home-print-sheet">how to make a passport photo at home</a> or <a class="inline-link" href="/blog/best-free-ai-tools-for-content-creators">the free creator toolkit</a>, or browse <a class="inline-link" href="/blog">all articles</a>.</p>
+  </article>
 </section>
 
-<section class="mx-auto max-w-3xl px-4 py-8" aria-labelledby="faq-title">
-  <h2 id="faq-title" class="mb-4 text-2xl font-bold">Frequently asked questions</h2>
-  {{ faq_block(faqs) }}
+<section class="section container-x" aria-labelledby="blog-title" style="padding-top:8px">
+  <div class="editorial">
+    <h2 id="blog-title" class="section-title mb-4">Latest guides</h2>
+    {% for p in posts[:3] %}<a class="row-link" href="/blog/{{ p.slug }}" data-smartlink>{{ p.title }}<span>{{ p.read_minutes }} min read</span></a>{% endfor %}
+    <div style="border-top:1px solid var(--border)"></div>
+  </div>
+</section>
+
+<section class="section container-x" aria-labelledby="faq-title">
+  <div class="editorial"><h2 id="faq-title" class="section-title mb-6">Frequently asked questions</h2>{{ faq_block(faqs) }}</div>
 </section>
 {% endblock %}
