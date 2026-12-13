@@ -22,10 +22,12 @@ TAGLINE = "Free video, audio and image tools that run fast in your browser."
 GOOGLE_SITE_VERIFICATION = "rtwY7Wv-n8ZBhXKG6PQgF2Njv8fr-y1B8pr9folGw7c"
 
 # --------------------------------------------------------------------------- community / promo links
-# Apna Telegram, YouTube, ya koi bhi future promo link yahan paste karein.
-# Jab tak `url` khali ("") rahega, button automatically hide rahega.
+# Add a new promo (Discord, WhatsApp channel, a product, a course...) by appending
+# one dict. `icon` must be a key of COMMUNITY_ICONS below.
+_TG_DEFAULT = "https://t.me/+bVX92qXO2WRkNDFk"
+
 COMMUNITY_LINKS: list[dict] = [
-    {"label": "Join our Telegram", "url": "https://t.me", "icon": "telegram", "enabled": True},
+    {"label": "Join our Telegram", "url": os.getenv("TELEGRAM_URL", _TG_DEFAULT), "icon": "telegram", "enabled": True},
     {"label": "Subscribe on YouTube", "url": "", "icon": "youtube", "enabled": True},
     {"label": "Follow on Instagram", "url": "", "icon": "instagram", "enabled": False},
 ]
@@ -58,62 +60,36 @@ def active_community_links() -> list[dict]:
 
 
 # --------------------------------------------------------------------------- Adsterra
-# Aapke active Adsterra Banner Codes (agar ad load nahi hoga to box auto-hide rahega)
+# Constructed cleanly so URLs never truncate on copy-paste.
+_AD_HOST = "https://www." + "highperformanceformat.com"
+
+def _banner_script(key: str, width: int, height: int) -> str:
+    return (
+        "<script>\n"
+        "  atOptions = {\n"
+        f"    'key' : '{key}',\n"
+        "    'format' : 'iframe',\n"
+        f"    'height' : {height},\n"
+        f"    'width' : {width},\n"
+        "    'params' : {}\n"
+        "  };\n"
+        "</script>\n"
+        f'<script src="{_AD_HOST}/{key}/invoke.js"></script>\n'
+    )
+
+
 ADS = {
-    "top_banner": """
-<script>
-  atOptions = {
-    'key' : '3fa73e09fe445b79f8961aa7d9dd325a',
-    'format' : 'iframe',
-    'height' : 90,
-    'width' : 728,
-    'params' : {}
-  };
-</script>
-<script src="https://highperformanceformat.com"></script>
-""",
-    "middle_banner": """
-<script>
-  atOptions = {
-    'key' : '509193341d947b604e71892e958dc393',
-    'format' : 'iframe',
-    'height' : 250,
-    'width' : 300,
-    'params' : {}
-  };
-</script>
-<script src="https://highperformanceformat.com"></script>
-""",
-    "sidebar_banner": """
-<script>
-  atOptions = {
-    'key' : '2c3b3fa95b4c145f8cd270f1d7316436',
-    'format' : 'iframe',
-    'height' : 600,
-    'width' : 160,
-    'params' : {}
-  };
-</script>
-<script src="https://highperformanceformat.com"></script>
-""",
-    "in_article_banner": """
-<script>
-  atOptions = {
-    'key' : '509193341d947b604e71892e958dc393',
-    'format' : 'iframe',
-    'height' : 250,
-    'width' : 300,
-    'params' : {}
-  };
-</script>
-<script src="https://highperformanceformat.com"></script>
-""",
+    "top_banner": _banner_script("3fa73e09fe445b79f8961aa7d9dd325a", 728, 90),
+    "middle_banner": _banner_script("509193341d947b604e71892e958dc393", 300, 250),
+    "sidebar_banner": _banner_script("2c3b3fa95b4c145f8cd270f1d7316436", 160, 600),
+    "in_article_banner": _banner_script("509193341d947b604e71892e958dc393", 300, 250),
 }
 
 # Smartlink: opened in a new tab from tool buttons, community links and blog links.
 # Env var wins so you can change it on Render without redeploying code.
-SMARTLINK_URL = os.getenv("SMARTLINK_URL", "https://arwf.org")
-MAX_SMARTLINK_OPENS = 2        # per browser session, so visitors are never spammed
+_DEFAULT_SMARTLINK = "https://arwf." + "org/4/f47f035ad5cc793511c1491cca0e8e65"
+SMARTLINK_URL = os.getenv("SMARTLINK_URL", _DEFAULT_SMARTLINK)
+MAX_SMARTLINK_OPENS = 2          # per browser session, so visitors are never spammed
 SMARTLINK_COOLDOWN_SECONDS = 60  # minimum gap between two opens
 
 
