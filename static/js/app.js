@@ -44,11 +44,22 @@
     return data;
   }
 
-  // ------------------------------------------------------------------ 2. theme + year
-  const themeBtn = $('#theme-toggle');
-  if (themeBtn) themeBtn.addEventListener('click', () => {
-    const dark = document.documentElement.classList.toggle('dark');
-    try { localStorage.setItem('rf-theme', dark ? 'dark' : 'light'); } catch (_) { /* private mode */ }
+  // ------------------------------------------------------------------ 2. settings: theme, language, year
+  function paintThemeButtons() {
+    const dark = document.documentElement.classList.contains('dark');
+    $$('[data-theme-set]').forEach((b) => b.classList.toggle('is-active', (b.dataset.themeSet === 'dark') === dark));
+  }
+  function setTheme(mode) {
+    document.documentElement.classList.toggle('dark', mode === 'dark');
+    try { localStorage.setItem('rf-theme', mode); } catch (_) { /* private mode */ }
+    paintThemeButtons();
+  }
+  $$('[data-theme-set]').forEach((b) => b.addEventListener('click', () => setTheme(b.dataset.themeSet)));
+  paintThemeButtons();
+  // Language selects (drawer, footer, profile) all drive the same i18n.js switcher
+  $$('[data-lang-select]').forEach((sel) => {
+    sel.value = window.AliI18n ? window.AliI18n.current() : 'en';
+    sel.addEventListener('change', () => { if (window.AliI18n) window.AliI18n.set(sel.value); });
   });
   const yearEl = $('#year');
   if (yearEl) yearEl.textContent = new Date().getFullYear();
@@ -81,16 +92,16 @@
     // Close on an X button or a click on the dark backdrop itself (not the card).
     if (e.target.closest('[data-close]') || e.target.classList.contains('modal')) closeModals();
   });
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeModals(); setDrawer(false); } });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeModals(); setDrawer(false); setMobileSearch(false); } });
   if ($('#drawer-open')) $('#drawer-open').addEventListener('click', () => setDrawer(true));
   if ($('#drawer-close')) $('#drawer-close').addEventListener('click', () => setDrawer(false));
   if (drawerBackdrop) drawerBackdrop.addEventListener('click', () => setDrawer(false));
 
 
-  // ------------------------------------------------------------------ 3b. Ctrl+K tool search
+  // ------------------------------------------------------------------ 3b. tool search: Ctrl+K modal (desktop) and expanding bar (mobile)
   const toolsIndex = (() => { try { return JSON.parse($('#tools-index').textContent); } catch (_) { return []; } })();
   const search = { sel: 0, hits: [] };
-  function renderSearch(query) {
+  function renderSearch(query, listId = 'search-results') {
     const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
     const rank = (t) => {
       const hay = `${t.name} ${t.tagline} ${t.category} ${t.platform} ${t.badge} ${t.slug.replace(/-/g, ' ')}`.toLowerCase();
@@ -99,10 +110,10 @@
     };
     search.hits = toolsIndex.map((t) => ({ t, r: rank(t) })).filter((x) => x.r < 9).sort((a, b) => a.r - b.r).map((x) => x.t).slice(0, 12);
     search.sel = 0;
-    const ul = $('#search-results');
+    const ul = document.getElementById(listId);
     ul.innerHTML = '';
     if (!search.hits.length) {
-      ul.append(Object.assign(document.createElement('li'), { className: 'p-4 text-sm text-slate-500', textContent: `No tools match "${query}".` }));
+      ul.append(Object.assign(document.createElement('li'), { className: 'p-4 text-sm muted', textContent: `No tools match "${query}".` }));
       return;
     }
     search.hits.forEach((t, i) => {
@@ -110,18 +121,18 @@
       li.setAttribute('role', 'option');
       const a = Object.assign(document.createElement('a'), { href: `/${t.slug}`, className: 'search-item' });
       const ico = Object.assign(document.createElement('span'), { className: 'ico' });
-      ico.style.cssText = `background:${t.color}1f;color:${t.color}`;
+      ico.style.cssText = `background:${t.color}1a;color:${t.color}`;
       ico.textContent = t.name[0];
       const text = document.createElement('span');
       text.append(Object.assign(document.createElement('span'), { className: 'block font-semibold', textContent: t.name }),
-        Object.assign(document.createElement('span'), { className: 'block text-xs text-slate-500', textContent: `${t.tagline} · ${t.category}` }));
+        Object.assign(document.createElement('span'), { className: 'block text-xs muted', textContent: `${t.tagline} · ${t.category}` }));
       a.append(ico, text); li.append(a); ul.append(li);
-      a.addEventListener('mouseenter', () => { search.sel = i; markSearch(); });
+      a.addEventListener('mouseenter', () => { search.sel = i; markSearch(listId); });
     });
-    markSearch();
+    markSearch(listId);
   }
-  function markSearch() {
-    $$('#search-results .search-item').forEach((el, i) => {
+  function markSearch(listId = 'search-results') {
+    $$(`#${listId} .search-item`).forEach((el, i) => {
       el.classList.toggle('is-sel', i === search.sel);
       el.parentElement.setAttribute('aria-selected', String(i === search.sel));
       if (i === search.sel) el.scrollIntoView({ block: 'nearest' });
@@ -142,6 +153,23 @@
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openModal('search-modal'); }
     else if (e.key === '/' && !typing && !$('.modal.open')) { e.preventDefault(); openModal('search-modal'); }
   });
+
+  // Mobile: the search icon swaps the header row for a full-width search bar; closing it brings the buttons back.
+  const mobileSearch = { bar: $('#m-search'), list: $('#m-search-results'), input: $('#m-search-input'), open: $('#m-search-open') };
+  function setMobileSearch(open) {
+    if (!mobileSearch.bar) return;
+    mobileSearch.bar.hidden = !open; mobileSearch.list.hidden = !open;
+    mobileSearch.open.setAttribute('aria-expanded', String(open));
+    if (open) { mobileSearch.input.value = ''; renderSearch('', 'm-search-results'); mobileSearch.input.focus(); }
+  }
+  if (mobileSearch.bar) {
+    mobileSearch.open.addEventListener('click', () => setMobileSearch(true));
+    $('#m-search-close').addEventListener('click', () => setMobileSearch(false));
+    mobileSearch.input.addEventListener('input', (e) => renderSearch(e.target.value, 'm-search-results'));
+    mobileSearch.input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && search.hits[0]) { e.preventDefault(); location.href = `/${search.hits[0].slug}`; }
+    });
+  }
 
   // ------------------------------------------------------------------ 4. auth + profile
   const auth = { agreed: false, email: '', pane: 'login' };
