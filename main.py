@@ -36,6 +36,7 @@ from pathlib import Path
 from typing import Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -49,7 +50,7 @@ import blogs_data
 import community
 import database as db
 import tools_catalog
-from utils import downloader, enhancer
+from utils import downloader, enhancer, image_ai
 from utils.downloader import MediaError
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -63,6 +64,7 @@ MAX_ENHANCE_SECONDS = 60
 JOB_TTL = 600  # seconds before an unclaimed finished job is swept
 MAX_ACTIVE_JOBS = int(os.getenv("MAX_ACTIVE_JOBS", "8"))
 GUEST_DAILY_LIMIT = int(os.getenv("GUEST_DAILY_LIMIT", "2"))  # logged-out visitors, per IP per day
+AI_MAX_UPLOAD = int(os.getenv("AI_MAX_UPLOAD_MB", "8")) * 1024 * 1024  # largest image the AI endpoints accept
 
 HTTP_STATUS = {
     "invalid_url": 422, "unsupported": 422, "private": 403, "age_restricted": 403,
@@ -200,6 +202,8 @@ async def lifespan(_: FastAPI):
     WORK_ROOT.mkdir(parents=True, exist_ok=True)
     db.init_db()
     threading.Thread(target=_janitor, daemon=True).start()
+    if os.getenv("AI_PRELOAD", "0") == "1":  # load the cut-out model now instead of on the first request
+        threading.Thread(target=image_ai.warmup, daemon=True).start()
     yield
 
 
@@ -227,6 +231,7 @@ class RateLimiter:
 
 light_limit = RateLimiter(int(os.getenv("RATE_LIMIT_INFO", "20")))
 heavy_limit = RateLimiter(int(os.getenv("RATE_LIMIT_JOBS", "6")))
+ai_limit = RateLimiter(int(os.getenv("RATE_LIMIT_AI", "30")))  # background removal + face detection
 
 # --------------------------------------------------------------------------- app + templates
 app = FastAPI(
@@ -252,6 +257,11 @@ def _error(status: int, code: str, message: str, headers: dict | None = None) ->
 @app.exception_handler(MediaError)
 async def media_error_handler(_: Request, exc: MediaError):
     return _error(HTTP_STATUS.get(exc.code, 502), exc.code, exc.message)
+
+
+@app.exception_handler(image_ai.ImageAIError)
+async def image_ai_error_handler(_: Request, exc: image_ai.ImageAIError):
+    return _error(exc.status, exc.code, exc.message)
 
 
 @app.exception_handler(HTTPException)
@@ -329,6 +339,43 @@ def job_file(job_id: str):
     if job["status"] != "done":
         raise HTTPException(409, {"code": "not_ready", "message": "The file isn't ready yet."})
     return FileResponse(job["file"], filename=job["filename"], background=BackgroundTask(_drop_job, job_id))
+
+
+# --------------------------------------------------------------------------- image AI API (background removal, face detection)
+async def _read_image(request: Request) -> bytes:
+    """The image arrives as the raw request body (Content-Type image/*), so no multipart parser is needed.
+    The size is checked from the header first and again while streaming, so a liar can't fill memory."""
+    if not request.headers.get("content-type", "").lower().startswith("image/"):
+        raise image_ai.ImageAIError("invalid_image", "Send the image as the raw request body with an image/* Content-Type.", 415)
+    declared = request.headers.get("content-length", "")
+    too_big = image_ai.ImageAIError("image_too_large", f"Images up to {AI_MAX_UPLOAD // (1024 * 1024)} MB are accepted.", 413)
+    if declared.isdigit() and int(declared) > AI_MAX_UPLOAD:
+        raise too_big
+    chunks, size = [], 0
+    async for chunk in request.stream():
+        size += len(chunk)
+        if size > AI_MAX_UPLOAD:
+            raise too_big
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
+@app.post("/api/ai/remove-bg", tags=["ai"], summary="Cut the subject out of a photo",
+          dependencies=[Depends(ai_limit)], response_class=Response,
+          responses={200: {"content": {"image/png": {}}, "description": "Transparent PNG"}})
+async def ai_remove_bg(request: Request):
+    """Body: the image file itself. Returns a transparent PNG. Nothing is stored; the bytes live only for this request."""
+    data = await _read_image(request)
+    png = await run_in_threadpool(image_ai.remove_bg_bytes, data)  # CPU-bound: keep it off the event loop
+    return Response(png, media_type="image/png", headers={"Cache-Control": "no-store"})
+
+
+@app.post("/api/ai/detect-face", tags=["ai"], summary="Find the main face in a photo",
+          dependencies=[Depends(ai_limit)])
+async def ai_detect_face(request: Request):
+    """Body: the image file itself. Returns {found, x, y, w, h}, all as fractions (0..1) of the image size."""
+    data = await _read_image(request)
+    return await run_in_threadpool(image_ai.detect_face_box, data)
 
 
 @app.get("/healthz", include_in_schema=False)
