@@ -230,6 +230,25 @@
     return ok(raw);
   }
   CORE.ytId = ytId;
+
+  // ---- face framing. `face` is the server's {x, y, w, h} as fractions of the photo.
+  const clampUnit = (v) => Math.min(1, Math.max(-1, v));
+  /** Haar boxes run brow to chin, so the whole head (crown to chin) is ~28% taller and starts ~25% higher. */
+  function headFromFace(f) { return { cx: f.x + f.w / 2, cy: f.y + f.h * 0.39, h: f.h * 1.28 }; }
+  /** Zoom (1..4) at which the head fills `headFrac` of a W x H frame that the photo covers. */
+  function faceZoom(face, sw, sh, W, H, headFrac) {
+    const base = Math.max(W / sw, H / sh);
+    return Math.min(4, Math.max(1, (headFrac * H) / (headFromFace(face).h * sh) / base));
+  }
+  /** Pan (-1..1 of the available travel) that puts the head centre at (50% of W, targetY of H). */
+  function panForFace(face, sw, sh, W, H, zoom, targetY) {
+    const scale = Math.max(W / sw, H / sh) * zoom, dw = sw * scale, dh = sh * scale, mx = (dw - W) / 2, my = (dh - H) / 2, hd = headFromFace(face);
+    return {
+      px: mx > 0 ? clampUnit(((0.5 * W - hd.cx * dw) - (W - dw) / 2) / mx) : 0,
+      py: my > 0 ? clampUnit(((targetY * H - hd.cy * dh) - (H - dh) / 2) / my) : 0,
+    };
+  }
+  CORE.faceZoom = faceZoom; CORE.panForFace = panForFace; CORE.headFromFace = headFromFace;
   if (typeof window !== 'undefined') window.AliClientCore = CORE;
 
   // ================================================================== 2. DOM helpers
@@ -283,45 +302,91 @@
   }
   const paint = (type, ctx, w, h) => { if (type === 'image/jpeg') { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h); } }; // JPEG has no alpha
 
+  // ---- server image AI (background removal, face detection). Every caller must cope with failure.
+  /** JPEG copy of the image, at most `side` px on the long edge: much smaller to upload than the original file,
+   *  and drawing through a canvas applies the EXIF rotation exactly like the browser shows it. */
+  const prepUpload = (img, side = 2000) => new Promise((resolve) => toCanvas(img, side).toBlob(resolve, 'image/jpeg', 0.92));
+  async function aiCall(path, blob, expect) {
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 30000);
+    try {
+      const res = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: blob, signal: ctl.signal });
+      if (!res.ok) {
+        let msg = 'The image service is unavailable.';
+        try { msg = (await res.json()).error.message || msg; } catch (_) { /* not JSON */ }
+        throw new Error(msg);
+      }
+      return expect === 'json' ? await res.json() : await res.blob();
+    } catch (err) {
+      throw err.name === 'AbortError' ? new Error('The image service took too long.') : err;
+    } finally { clearTimeout(timer); }
+  }
+  const blobToCanvas = (blob) => new Promise((resolve, reject) => {
+    const img = new Image(), url = URL.createObjectURL(blob);
+    img.onload = () => { const c = toCanvas(img, 3000); URL.revokeObjectURL(url); resolve(c); };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('The cut-out could not be read.')); };
+    img.src = url;
+  });
+  /** Status line inside a tool: neutral while working, red for problems. */
+  const statusLine = (text, bad) => { const el = q('#status'); if (el) { el.textContent = text; el.className = `form-msg ${text && bad ? 'err' : ''}`; } };
+
   // ================================================================== 3. tools
   const TOOLS = {};
 
-  // ---- Background remover
+  // ---- Background remover: server cut-out + before/after slider, in-browser colour removal as the fallback
   TOOLS['bg-remover'] = () => {
-    root.innerHTML = `<div class="space-y-4">${fileField('f')}
-      <div id="work" class="hidden gap-4 md:grid md:grid-cols-[1fr_260px]">
-        <div class="overflow-hidden rounded-2xl" style="${CHECKER}"><canvas id="cv" class="block w-full cursor-crosshair"></canvas></div>
-        <div class="mt-4 space-y-3 md:mt-0">
-          <label class="block text-sm font-semibold">Colour to remove<input id="col" type="color" value="#ffffff" class="mt-1 block h-10 w-full rounded-lg"></label>
-          <button id="auto" type="button" class="${BTN2} w-full justify-center">Auto-detect from corners</button>
-          ${range('tol', 'Tolerance', 5, 160, 45)}${range('soft', 'Edge softness', 0, 40, 12)}
-          <button id="dl" type="button" class="${BTN} w-full">Download transparent PNG</button>
-          <p class="text-xs text-slate-500">Tip: click the picture to choose the colour to remove. Works best on even backgrounds.</p>
-        </div></div></div>`;
-    let base, file, rgb = [255, 255, 255];
-    const cv = q('#cv'), ctx = cv.getContext('2d', { willReadFrequently: true });
+    root.innerHTML = `<div class="tool-shell"><div class="mb-4">${fileField('f')}</div><p id="status" class="form-msg" role="status"></p>
+      <div id="work" class="tool-two hidden">
+        <div><div id="cmp" class="cmp" style="${CHECKER}"><canvas id="cv-after"></canvas>
+          <div class="cmp-before"><canvas id="cv-before"></canvas></div><div class="cmp-handle"></div><span class="cmp-tag cmp-l">Before</span><span class="cmp-tag cmp-r">After</span></div>
+          ${range('cmp-pos', 'Before / After', 0, 100, 50)}</div>
+        <div class="space-y-5">
+          <div id="local" class="hidden space-y-3"><p class="text-sm muted">The cut-out service is unavailable, so this uses simple colour removal. It works best on plain backgrounds.</p>
+            <label class="block text-sm font-semibold">Colour to remove<input id="col" type="color" value="#ffffff" class="mt-1 block w-full"></label>
+            <button id="auto" type="button" class="${BTN2} w-full">Auto-detect from corners</button>${range('tol', 'Tolerance', 5, 160, 45)}${range('soft', 'Edge softness', 0, 40, 12)}</div>
+          <div><p class="eyebrow mb-2">Download</p><button id="dl" type="button" class="${BTN} w-full">Transparent PNG</button></div>
+          <div><p class="eyebrow mb-2">Or on a solid colour</p><div class="flex gap-2"><input id="solid-col" type="color" value="#ffffff" aria-label="Background colour" style="width:56px">
+            <select id="solid-fmt" class="input flex-1"><option value="image/png">PNG</option><option value="image/jpeg">JPG</option></select><button id="dl-solid" type="button" class="${BTN2}">Download</button></div></div>
+          <p class="text-xs muted">The cut-out is made on our server and the photo is deleted right after. Nothing is stored.</p></div></div></div>`;
+    let file, before, after, engine = 'ai', job = 0;
+    const cmp = q('#cmp'), cb = q('#cv-before'), ca = q('#cv-after');
     const toHex = (c) => '#' + c.map((v) => v.toString(16).padStart(2, '0')).join('');
-    const draw = debounce(() => {
-      const copy = new ImageData(new Uint8ClampedArray(base.data), cv.width, cv.height);
-      removeBg(copy, cv.width, cv.height, rgb, +q('#tol').value, +q('#soft').value);
-      ctx.putImageData(copy, 0, 0);
-    }, 100);
-    onFile(q('#f'), (img, f) => {
-      file = f;
-      const c = toCanvas(img, 1600); cv.width = c.width; cv.height = c.height;
-      ctx.drawImage(c, 0, 0); base = ctx.getImageData(0, 0, cv.width, cv.height);
-      rgb = sampleCorners(base.data, cv.width, cv.height); q('#col').value = toHex(rgb);
-      q('#work').classList.remove('hidden'); draw();
+    const setPos = (v) => { cmp.style.setProperty('--pos', v + '%'); q('#cmp-pos').value = v; q('#cmp-pos-v').textContent = Math.round(v); };
+    const paint = () => {
+      [cb, ca].forEach((c) => { c.width = before.width; c.height = before.height; });
+      cb.getContext('2d').drawImage(before, 0, 0); ca.getContext('2d').drawImage(after, 0, 0);
+      q('#work').classList.remove('hidden'); q('#local').classList.toggle('hidden', engine !== 'local');
+    };
+    function localCut() { // the original colour-based removal, used only when the server is unavailable
+      const c = document.createElement('canvas'); c.width = before.width; c.height = before.height;
+      const cx = c.getContext('2d', { willReadFrequently: true }); cx.drawImage(before, 0, 0);
+      const d = cx.getImageData(0, 0, c.width, c.height);
+      removeBg(d, c.width, c.height, hexToRgb(q('#col').value), +q('#tol').value, +q('#soft').value);
+      cx.putImageData(d, 0, 0); return c;
+    }
+    onFile(q('#f'), async (img, f) => {
+      file = f; const mine = ++job; before = toCanvas(img, 2000); statusLine('Removing the background…');
+      try { const out = await aiCall('/api/ai/remove-bg', await prepUpload(img), 'blob'); if (mine !== job) return; after = await blobToCanvas(out); engine = 'ai'; statusLine(''); }
+      catch (err) {
+        if (mine !== job) return;
+        engine = 'local'; const rgb = sampleCorners(before.getContext('2d').getImageData(0, 0, before.width, before.height).data, before.width, before.height);
+        q('#col').value = toHex(rgb); after = localCut(); statusLine(`${err.message} Using the in-browser fallback.`, true);
+      }
+      paint(); setPos(50);
     });
-    bindRange('tol', draw); bindRange('soft', draw);
-    q('#col').addEventListener('input', () => { rgb = hexToRgb(q('#col').value); draw(); });
-    q('#auto').addEventListener('click', () => { rgb = sampleCorners(base.data, cv.width, cv.height); q('#col').value = toHex(rgb); draw(); });
-    cv.addEventListener('click', (e) => {
-      if (!base) return;
-      const r = cv.getBoundingClientRect(), x = Math.floor((e.clientX - r.left) * cv.width / r.width), y = Math.floor((e.clientY - r.top) * cv.height / r.height);
-      const i = (y * cv.width + x) * 4; rgb = [base.data[i], base.data[i + 1], base.data[i + 2]]; q('#col').value = toHex(rgb); draw();
+    const redo = debounce(() => { if (engine === 'local' && before) { after = localCut(); paint(); } }, 100);
+    bindRange('tol', redo); bindRange('soft', redo); q('#col').addEventListener('input', redo);
+    q('#auto').addEventListener('click', () => { const d = before.getContext('2d').getImageData(0, 0, before.width, before.height); q('#col').value = toHex(sampleCorners(d.data, before.width, before.height)); redo(); });
+    bindRange('cmp-pos', setPos);
+    const drag = (e) => { const r = cmp.getBoundingClientRect(); setPos(clamp((e.clientX - r.left) / r.width * 100, 0, 100)); };
+    cmp.addEventListener('pointerdown', (e) => { cmp.setPointerCapture(e.pointerId); drag(e); cmp.onpointermove = drag; });
+    cmp.addEventListener('pointerup', () => { cmp.onpointermove = null; });
+    q('#dl').addEventListener('click', async () => { if (after) saveBlob(await canvasBlob(after, 'image/png'), `${baseName(file)}-no-bg.png`); });
+    q('#dl-solid').addEventListener('click', async () => {
+      if (!after) return;
+      const type = q('#solid-fmt').value, c = document.createElement('canvas'); c.width = after.width; c.height = after.height;
+      const cx = c.getContext('2d'); cx.fillStyle = q('#solid-col').value; cx.fillRect(0, 0, c.width, c.height); cx.drawImage(after, 0, 0);
+      saveBlob(await canvasBlob(c, type, 0.95), `${baseName(file)}-solid.${type === 'image/png' ? 'png' : 'jpg'}`);
     });
-    q('#dl').addEventListener('click', async () => { if (base) saveBlob(await canvasBlob(cv, 'image/png'), `${baseName(file)}-no-bg.png`); });
   };
 
   // ---- 2x image enhancer
@@ -416,42 +481,76 @@
     q('#dl').addEventListener('click', () => blob && saveBlob(blob, `${baseName(file)}.${ext}`));
   };
 
-  // ---- Social media resizer
+  // ---- Social media resizer: frames around the detected face, drag to adjust
   TOOLS['image-resizer'] = () => {
-    const PRESETS = [['1080x1080', 'Instagram post 1080×1080'], ['1080x1350', 'Instagram portrait 1080×1350'], ['1080x1920', 'Instagram / TikTok story 1080×1920'],
-      ['1280x720', 'YouTube thumbnail 1280×720'], ['820x312', 'Facebook cover 820×312'], ['1500x500', 'X header 1500×500'], ['1000x1500', 'Pinterest pin 1000×1500'], ['custom', 'Custom size']];
-    root.innerHTML = `<div class="space-y-4">${fileField('f')}
-      <div class="grid gap-3 sm:grid-cols-2">${select('preset', 'Preset', PRESETS)}${select('fit', 'Fit', [['cover', 'Fill the frame (crop edges)'], ['contain', 'Fit inside (white bars)']])}</div>
-      <div id="custom" class="hidden grid grid-cols-2 gap-3"><input id="cw" type="number" min="16" max="8000" value="1200" class="input h-11" aria-label="Width in pixels"><input id="ch" type="number" min="16" max="8000" value="800" class="input h-11" aria-label="Height in pixels"></div>
-      ${select('fmt', 'Save as', [['image/png', 'PNG'], ['image/jpeg', 'JPG']])}
-      <div class="overflow-hidden rounded-2xl" style="${CHECKER}"><canvas id="cv" class="mx-auto hidden max-h-[28rem] max-w-full"></canvas></div>
-      <button id="dl" type="button" class="${BTN} hidden">Download</button></div>`;
-    let img, file;
-    const dims = () => {
-      if (q('#preset').value === 'custom') return [clamp(+q('#cw').value || 1200, 16, 8000), clamp(+q('#ch').value || 800, 16, 8000)];
-      return q('#preset').value.split('x').map(Number);
+    const PRESETS = [['1080x1080', 'Instagram square 1080×1080'], ['1080x1350', 'Instagram portrait 1080×1350'], ['1080x1920', 'Instagram / TikTok story 1080×1920'],
+      ['1280x720', 'YouTube thumbnail 1280×720'], ['400x400', 'LinkedIn profile photo 400×400'], ['1584x396', 'LinkedIn banner 1584×396'], ['820x312', 'Facebook cover 820×312'],
+      ['1500x500', 'X header 1500×500'], ['1000x1500', 'Pinterest pin 1000×1500'], ['custom', 'Custom size']];
+    root.innerHTML = `<div class="tool-shell"><div class="tool-two"><div class="space-y-4">${fileField('f')}<p id="status" class="form-msg" role="status"></p>
+      ${select('preset', 'Preset', PRESETS)}${select('fit', 'Fit', [['cover', 'Fill the frame (crop edges)'], ['contain', 'Fit inside (white bars)']])}
+      <div id="custom" class="hidden grid grid-cols-2 gap-3"><input id="cw" type="number" min="16" max="8000" value="1200" class="input" aria-label="Width in pixels"><input id="ch" type="number" min="16" max="8000" value="800" class="input" aria-label="Height in pixels"></div>
+      <div class="flex flex-wrap items-center gap-x-5 gap-y-2"><label class="flex items-center gap-2 text-sm font-semibold"><input id="autoface" type="checkbox" checked class="h-5 w-5"> Keep the face in frame</label>
+        <button id="reframe" type="button" class="${BTN2}">Re-centre</button></div>
+      <p id="face-note" class="text-sm muted"></p>${select('fmt', 'Save as', [['image/png', 'PNG'], ['image/jpeg', 'JPG']])}
+      <button id="dl" type="button" class="${BTN} hidden w-full">Download</button>
+      <p class="text-xs muted">Face detection runs on our server; the photo is not stored. Resizing happens in your browser.</p></div>
+      <div><div class="overflow-hidden rounded-xl" style="${CHECKER}"><canvas id="cv" class="mx-auto hidden max-h-[32rem] max-w-full cursor-grab" style="touch-action:none"></canvas></div>
+        <p class="mt-2 text-center text-xs muted">Drag the picture to move the crop.</p></div></div></div>`;
+    const st = { img: null, file: null, face: null, px: 0, py: 0 };
+    const dims = () => (q('#preset').value === 'custom' ? [clamp(+q('#cw').value || 1200, 16, 8000), clamp(+q('#ch').value || 800, 16, 8000)] : q('#preset').value.split('x').map(Number));
+    const geometry = () => {
+      const [w, h] = dims(), iw = st.img.naturalWidth, ih = st.img.naturalHeight, cover = q('#fit').value === 'cover';
+      const s = (cover ? Math.max : Math.min)(w / iw, h / ih), dw = iw * s, dh = ih * s, mx = cover ? (dw - w) / 2 : 0, my = cover ? (dh - h) / 2 : 0;
+      return { w, h, iw, ih, dw, dh, mx, my, dx: (w - dw) / 2 + st.px * mx, dy: (h - dh) / 2 + st.py * my };
     };
-    const draw = debounce(() => {
-      if (!img) return;
-      const [w, h] = dims(), cv = q('#cv'), ctx = cv.getContext('2d');
-      cv.width = w; cv.height = h;
-      const iw = img.naturalWidth, ih = img.naturalHeight, s = (q('#fit').value === 'cover' ? Math.max : Math.min)(w / iw, h / ih);
-      if (q('#fit').value === 'contain' || q('#fmt').value === 'image/jpeg') { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h); }
-      ctx.imageSmoothingQuality = 'high'; ctx.drawImage(img, (w - iw * s) / 2, (h - ih * s) / 2, iw * s, ih * s);
+    const draw = () => {
+      if (!st.img) return;
+      const g = geometry(), cv = q('#cv'), ctx = cv.getContext('2d');
+      cv.width = g.w; cv.height = g.h;
+      if (q('#fit').value === 'contain' || q('#fmt').value === 'image/jpeg') { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, g.w, g.h); }
+      ctx.imageSmoothingQuality = 'high'; ctx.drawImage(st.img, g.dx, g.dy, g.dw, g.dh);
       cv.classList.remove('hidden'); q('#dl').classList.remove('hidden');
-    }, 100);
-    onFile(q('#f'), (i, f) => { img = i; file = f; draw(); });
-    ['#preset', '#fit', '#fmt', '#cw', '#ch'].forEach((s) => q(s).addEventListener('input', () => { q('#custom').classList.toggle('hidden', q('#preset').value !== 'custom'); draw(); }));
+    };
+    /** Move the crop so the head sits a little above centre (portrait frames) or dead centre (wide banners). */
+    function frame() {
+      if (!st.img) return;
+      const g = geometry(), note = q('#face-note');
+      st.px = st.py = 0;
+      if (st.face && q('#autoface').checked && q('#fit').value === 'cover') {
+        const p = panForFace(st.face, g.iw, g.ih, g.w, g.h, 1, g.w / g.h > 1.6 ? 0.5 : 0.42);
+        st.px = p.px; st.py = p.py;
+        const headPx = headFromFace(st.face).h * g.dh;
+        note.textContent = headPx > g.h * 0.92 ? 'Face found, but this frame is shorter than the head. Try Fit inside or a taller preset.' : 'Face found: the crop keeps the head in view. Drag to adjust.';
+      } else note.textContent = st.face ? 'Centred. Turn on "Keep the face in frame" to follow the face.' : (st.img ? 'No face found, so the picture is centred. Drag to adjust.' : '');
+      draw();
+    }
+    onFile(q('#f'), async (img, f) => {
+      st.img = img; st.file = f; st.face = null; frame();
+      try { const r = await aiCall('/api/ai/detect-face', await prepUpload(img, 1000), 'json'); if (st.img === img) { st.face = r.found ? r : null; frame(); } }
+      catch (_) { if (st.img === img) q('#face-note').textContent = 'Face detection is unavailable, so the picture is centred. Drag to adjust.'; }
+    });
+    ['#preset', '#fit', '#cw', '#ch', '#autoface'].forEach((sel) => q(sel).addEventListener('input', () => { q('#custom').classList.toggle('hidden', q('#preset').value !== 'custom'); frame(); }));
+    q('#fmt').addEventListener('input', draw); q('#reframe').addEventListener('click', frame);
+    let drag = null; const cv = q('#cv');
+    cv.addEventListener('pointerdown', (e) => { if (st.img) { drag = { x: e.clientX, y: e.clientY, px: st.px, py: st.py }; cv.setPointerCapture(e.pointerId); cv.style.cursor = 'grabbing'; } });
+    cv.addEventListener('pointermove', (e) => {
+      if (!drag) return;
+      const g = geometry(), k = cv.width / cv.getBoundingClientRect().width;
+      if (g.mx > 0) st.px = clamp(drag.px + (e.clientX - drag.x) * k / g.mx, -1, 1);
+      if (g.my > 0) st.py = clamp(drag.py + (e.clientY - drag.y) * k / g.my, -1, 1);
+      draw();
+    });
+    const end = () => { drag = null; cv.style.cursor = 'grab'; }; cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
     q('#dl').addEventListener('click', async () => {
       const type = q('#fmt').value;
-      saveBlob(await canvasBlob(q('#cv'), type, 0.92), `${baseName(file)}-${q('#cv').width}x${q('#cv').height}.${type === 'image/png' ? 'png' : 'jpg'}`);
+      saveBlob(await canvasBlob(cv, type, 0.92), `${baseName(st.file)}-${cv.width}x${cv.height}.${type === 'image/png' ? 'png' : 'jpg'}`);
     });
   };
 
   // ---- YouTube thumbnail downloader
   TOOLS['yt-thumbnail'] = () => {
     const SIZES = [['maxresdefault', 'MaxRes HD (1280×720)'], ['sddefault', 'Standard (640×480)'], ['hqdefault', 'High (480×360)'], ['mqdefault', 'Medium (320×180)']];
-    root.innerHTML = `<div class="space-y-4"><form id="f" class="flex flex-col gap-2 sm:flex-row"><input id="u" class="input h-12 flex-1" placeholder="Paste a YouTube video link" autocomplete="off"><button class="${BTN} h-12" type="submit">Get thumbnail</button></form>
+    root.innerHTML = `<div class="space-y-4"><form id="f" class="flex flex-col gap-2 sm:flex-row"><input id="u" class="input w-full sm:flex-1" placeholder="Paste a YouTube video link" autocomplete="off"><button class="${BTN} h-12" type="submit">Get thumbnail</button></form>
       <p id="msg" class="form-msg err"></p><div id="out" class="hidden space-y-3"><img id="pv" alt="YouTube thumbnail preview" referrerpolicy="no-referrer" class="w-full max-w-xl rounded-2xl"><div id="opts" class="flex flex-wrap gap-2"></div><button id="dl" type="button" class="${BTN}">Save image</button></div></div>`;
     let id = '', pick = '';
     const url = (name) => `https://i.ytimg.com/vi/${id}/${name}.jpg`;
@@ -527,43 +626,49 @@
     update();
   };
 
-  // ---- Passport size photo maker
+  // ---- Passport size photo maker: face-aware framing + server cut-out, colour studio and print sheets in the browser
   TOOLS['passport-photo'] = () => {
     const SIZES = { '35x45': { w: 413, h: 531, label: '35 × 45 mm: Pakistan / UK / EU' }, '2x2': { w: 600, h: 600, label: '2 × 2 inch: USA / India' }, '35x35': { w: 413, h: 413, label: '35 × 35 mm' } };
     const COLORS = [['#1d70b8', 'Passport Blue'], ['#ffffff', 'Pure White'], ['#e5e7eb', 'Light Grey']];
-    // px/py are pan positions from -1 to 1 (fraction of the available travel), so sliders and dragging share one value.
-    const st = { img: null, cut: null, size: SIZES['35x45'], zoom: 1, px: 0, py: 0, bg: '#ffffff', remove: false, tol: 45, soft: 14, bright: 0, contrast: 0, compare: false, split: 50 };
-    const swatch = ([c, n]) => `<button type="button" data-c="${c}" class="btn-secondary !h-[42px] !px-3 text-xs"><span class="h-4 w-4 rounded-full border border-black/20" style="background:${c}"></span>${n}</button>`;
-    root.innerHTML = `<div class="grid gap-6 lg:grid-cols-[1fr_340px]"><div class="space-y-4">
-      <label for="file" class="block cursor-pointer rounded-2xl border-2 border-dashed p-5 text-center" style="border-color:var(--border-strong)">
+    const HEAD_FRAC = 0.70, HEAD_Y = 0.44;   // the oval guide covers 9%..79% of the frame height: head 70% tall, centred at 44%
+    // px/py: pan from -1 to 1 (fraction of the available travel), shared by the sliders, dragging and auto-framing.
+    const st = { img: null, cut: null, aiCut: null, face: null, size: SIZES['35x45'], zoom: 1, px: 0, py: 0, moved: false, bg: '#ffffff', remove: false, engine: 'ai', job: 0, tol: 45, soft: 14, bright: 0, contrast: 0, compare: false, split: 50 };
+    const swatch = ([c, n]) => `<button type="button" data-c="${c}" class="btn-secondary !px-3 text-xs"><span class="h-4 w-4 rounded-full border border-black/20" style="background:${c}"></span>${n}</button>`;
+    root.innerHTML = `<div class="passport-workspace"><div class="space-y-4">
+      <label for="file" class="block cursor-pointer rounded-xl border-2 border-dashed p-5 text-center" style="border-color:var(--border-strong)">
         <span id="drop-text" class="font-semibold">Drag &amp; drop a photo here, or click to upload</span>
-        <span class="mt-1 block text-xs text-slate-500">JPG, PNG or WebP · stays on your device</span>
+        <span class="mt-1 block text-xs muted">JPG, PNG or WebP</span>
         <input id="file" type="file" accept="image/png,image/jpeg,image/webp" class="sr-only"></label>
+      <p id="status" class="form-msg" role="status"></p>
       ${select('size', 'Photo size', Object.entries(SIZES).map(([k, v]) => [k, v.label]))}
       <div class="grid gap-x-4 sm:grid-cols-3">${range('zoom', 'Zoom', 100, 400, 100)}${range('panx', 'Pan left / right', -100, 100, 0)}${range('pany', 'Pan up / down', -100, 100, 0)}</div>
-      <div><p class="mb-1 text-sm font-semibold">Studio background</p><div id="sw" class="flex flex-wrap gap-2">${COLORS.map(swatch).join('')}
+      <button id="autoframe" type="button" class="${BTN2}">Auto-centre on face</button>
+      <div><p class="mb-1.5 text-sm font-semibold">Studio background</p><div id="sw" class="flex flex-wrap gap-2">${COLORS.map(swatch).join('')}
         <label class="btn-secondary !px-3 text-xs">Custom <input id="custom" type="color" value="#ffffff" class="!h-7 w-9"></label></div></div>
       <label class="flex items-center gap-2 text-sm font-semibold"><input id="remove" type="checkbox" class="h-5 w-5"> Remove original background (one click)</label>
-      <div id="tolbox" class="hidden grid gap-x-4 sm:grid-cols-2">${range('tol', 'Edge tolerance', 10, 120, 45)}${range('soft', 'Edge feather', 0, 40, 14)}</div>
+      <div id="tolbox" class="hidden"><p class="mb-1 text-sm muted">The cut-out service is unavailable, so simple colour removal is used. Adjust it here.</p><div class="grid gap-x-4 sm:grid-cols-2">${range('tol', 'Edge tolerance', 10, 120, 45)}${range('soft', 'Edge feather', 0, 40, 14)}</div></div>
       <div class="grid gap-x-4 sm:grid-cols-2">${range('bright', 'Brightness', -40, 40, 0)}${range('contrast', 'Contrast', -40, 40, 0)}</div>
       <div class="flex flex-wrap gap-x-6 gap-y-2">
         <label class="flex items-center gap-2 text-sm"><input id="guide-on" type="checkbox" checked class="h-4 w-4"> Face guide (not printed)</label>
         <label class="flex items-center gap-2 text-sm font-semibold"><input id="cmp" type="checkbox" class="h-4 w-4"> Before / After split</label></div>
       <div id="cmpbox" class="hidden">${range('cmp-pos', 'Split position', 5, 95, 50)}</div>
       <div class="flex flex-wrap items-end gap-3">${select('fmt', 'Download as', [['image/png', 'PNG (HD)'], ['image/jpeg', 'JPG (HD)']])}<button id="dl" type="button" class="${BTN}">Download photo</button></div>
-      <p class="text-xs text-slate-500">Use a plain, evenly lit photo facing the camera. Always check your country's current passport photo rules.</p></div>
-      <div><div class="relative mx-auto w-full max-w-[320px] overflow-hidden rounded-xl shadow-lg"><canvas id="cv" class="block w-full cursor-grab" style="touch-action:none"></canvas>
+      <p class="text-xs muted">Face detection and background removal run on our server and the photo is deleted right after. Cropping, colours and the print sheet happen in your browser. Always check your country's current photo rules.</p></div>
+      <div class="space-y-8"><div><div class="relative mx-auto w-full max-w-[380px] overflow-hidden rounded-xl shadow-lg"><canvas id="cv" class="block w-full cursor-grab" style="touch-action:none"></canvas>
         <canvas id="cv2" class="pointer-events-none absolute inset-0 hidden w-full"></canvas>
-        <div id="guide" class="pointer-events-none absolute inset-0"><div style="position:absolute;left:24%;right:24%;top:10%;bottom:30%;border:2px dashed rgba(255,255,255,.9);border-radius:50%;box-shadow:0 0 0 1px rgba(0,0,0,.3)"></div></div></div>
-        <p class="mt-2 text-center text-xs text-slate-500">Drag the photo, use the pan sliders, or scroll to zoom.</p></div></div>
-      <div class="mt-8 border-t pt-6" style="border-color:var(--border)"><h2 class="text-xl font-bold">Print sheet</h2>
+        <div id="guide" class="pointer-events-none absolute inset-0"><div style="position:absolute;left:25%;right:25%;top:9%;bottom:21%;border:2px dashed rgba(255,255,255,.9);border-radius:50%;box-shadow:0 0 0 1px rgba(0,0,0,.3)"></div></div></div>
+        <p class="mt-2 text-center text-xs muted">Drag the photo, use the pan sliders, or scroll to zoom.</p></div>
+      <div class="print-block"><h2 class="text-xl font-bold">Print sheet</h2>
         <div class="mt-3 flex flex-wrap items-end gap-x-4 gap-y-3">${select('paper', 'Paper', [['4x6', '4 × 6 inch: 8 photos (35 × 45 mm)'], ['a4', 'A4 sheet: 30 photos (35 × 45 mm)']])}
-          <label class="flex h-[42px] items-center gap-2 text-sm font-semibold"><input id="cut" type="checkbox" class="h-5 w-5"> Cutting border</label>
-          <label class="flex h-[42px] items-center gap-2 text-sm font-semibold"><input id="marks" type="checkbox" checked class="h-5 w-5"> Crop marks</label>
+          <label class="flex h-[44px] items-center gap-2 text-sm font-semibold"><input id="cut" type="checkbox" class="h-5 w-5"> Cutting border</label>
+          <label class="flex h-[44px] items-center gap-2 text-sm font-semibold"><input id="marks" type="checkbox" checked class="h-5 w-5"> Crop marks</label>
           <button id="print" type="button" class="${BTN}">Print sheet</button><button id="sdl" type="button" class="${BTN2}">Download sheet</button></div>
-        <p id="count" class="mt-2 text-sm text-slate-500"></p><div class="mt-3 overflow-hidden rounded-2xl bg-white shadow"><canvas id="sheet" class="mx-auto block max-h-[30rem] max-w-full"></canvas></div></div>`;
+        <p id="count" class="mt-2 text-sm muted"></p><div class="mt-3 overflow-hidden rounded-xl bg-white shadow"><canvas id="sheet" class="mx-auto block max-h-[26rem] max-w-full"></canvas></div></div></div></div>`;
 
     const cv = q('#cv'), ctx = cv.getContext('2d', { willReadFrequently: true });
+    const syncControls = () => {
+      [['zoom', Math.round(st.zoom * 100)], ['panx', Math.round(st.px * 100)], ['pany', Math.round(st.py * 100)]].forEach(([id, v]) => { q('#' + id).value = v; q('#' + id + '-v').textContent = v; });
+    };
 
     /** Where the photo sits in the frame. Shared by the real render and the "before" half of the split view. */
     function geom() {
@@ -571,12 +676,38 @@
       const sc = Math.max(w / sw, h / sh) * st.zoom, dw = sw * sc, dh = sh * sc, mx = (dw - w) / 2, my = (dh - h) / 2;
       return { w, h, dw, dh, mx, my, dx: (w - dw) / 2 + st.px * mx, dy: (h - dh) / 2 + st.py * my };
     }
-    function computeCut() {
-      if (!st.img || !st.remove) { st.cut = null; return; }
+    /** Zoom and pan so the detected head fills the oval guide. Without a face the photo is simply centred. */
+    function autoFrame(say) {
+      if (!st.img) return;
+      st.moved = false;
+      if (!st.face) { st.zoom = 1; st.px = st.py = 0; syncControls(); render(); if (say) statusLine('No face found automatically. Use zoom and pan.'); return; }
+      const { w, h } = st.size, sw = st.img.naturalWidth, sh = st.img.naturalHeight;
+      st.zoom = faceZoom(st.face, sw, sh, w, h, HEAD_FRAC);
+      Object.assign(st, (({ px, py }) => ({ px, py }))(panForFace(st.face, sw, sh, w, h, st.zoom, HEAD_Y)));
+      syncControls(); render(); if (say) statusLine('');
+    }
+    async function detectFace(img) {
+      try { const r = await aiCall('/api/ai/detect-face', await prepUpload(img, 1000), 'json'); if (st.img !== img) return; st.face = r.found ? r : null; }
+      catch (_) { if (st.img !== img) return; st.face = null; }
+      if (!st.moved) autoFrame(true);   // never override adjustments the visitor already made
+    }
+    function computeLocalCut() { // original colour-based removal, only used when the server cut-out is unavailable
       const c = toCanvas(st.img, 1200), cx = c.getContext('2d', { willReadFrequently: true }), d = cx.getImageData(0, 0, c.width, c.height);
       removeBg(d, c.width, c.height, sampleCorners(d.data, c.width, c.height), st.tol, st.soft);
       cx.putImageData(d, 0, 0); st.cut = c;
     }
+    /** Make st.cut ready: the server's cut-out if possible (cached per photo), otherwise the in-browser fallback. */
+    async function ensureCut() {
+      if (!st.img || !st.remove) { st.cut = null; return; }
+      if (st.aiCut) { st.cut = st.aiCut; st.engine = 'ai'; return; }
+      const mine = ++st.job, img = st.img, box = q('#remove');
+      box.disabled = true; statusLine('Removing the background…');
+      try { const out = await aiCall('/api/ai/remove-bg', await prepUpload(img, 1600), 'blob'); if (mine !== st.job || st.img !== img) return; st.aiCut = await blobToCanvas(out); st.cut = st.aiCut; st.engine = 'ai'; statusLine(''); }
+      catch (err) { if (mine !== st.job || st.img !== img) return; st.engine = 'local'; computeLocalCut(); statusLine(`${err.message} Using the in-browser fallback.`, true); }
+      finally { if (mine === st.job) box.disabled = false; }
+    }
+    const applyCut = async () => { await ensureCut(); q('#tolbox').classList.toggle('hidden', !(st.remove && st.engine === 'local')); render(); };
+
     function render() {
       const { w, h } = st.size;
       cv.width = w; cv.height = h;
@@ -586,6 +717,7 @@
         drawSheet(); drawCompare(); return;
       }
       const g = geom(), src = st.cut || st.img;
+      st.px = clamp(st.px, -1, 1); st.py = clamp(st.py, -1, 1);
       const tmp = Object.assign(document.createElement('canvas'), { width: w, height: h }), tc = tmp.getContext('2d', { willReadFrequently: true });
       tc.imageSmoothingQuality = 'high'; tc.drawImage(src, g.dx, g.dy, g.dw, g.dh);
       if (st.bright || st.contrast) { // adjust the subject only, never the studio background
@@ -596,7 +728,7 @@
       ctx.drawImage(tmp, 0, 0);
       drawSheet(); drawCompare();
     }
-    /** Before/After overlay. It is a separate canvas, so downloads and the print sheet never contain the divider. */
+    /** Before/After overlay on its own canvas, so downloads and the print sheet never contain the divider. */
     function drawCompare() {
       const o = q('#cv2');
       o.classList.toggle('hidden', !st.compare || !st.img);
@@ -629,14 +761,21 @@
       q('#count').textContent = L.count ? `${L.count} photos fit on this sheet (${L.cols} × ${L.rows}).` : 'This photo size does not fit on the chosen paper.';
     };
     const drawSheet = debounce(drawSheetNow, 80);
-    const recompute = debounce(() => { computeCut(); render(); }, 150);
-    const syncPan = () => { [['panx', st.px], ['pany', st.py]].forEach(([id, v]) => { q('#' + id).value = Math.round(v * 100); q('#' + id + '-v').textContent = Math.round(v * 100); }); };
+    const recompute = debounce(() => { if (st.engine === 'local' && st.remove) { computeLocalCut(); render(); } }, 150);
+    const touched = () => { st.moved = true; };
 
-    onFile(q('#file'), (img, f) => { st.img = img; st.px = st.py = 0; syncPan(); q('#drop-text').textContent = `${f.name}: drag to reposition, or upload another`; computeCut(); render(); });
-    q('#size').addEventListener('change', (e) => { st.size = SIZES[e.target.value]; st.px = st.py = 0; syncPan(); render(); });
-    bindRange('zoom', (v) => { st.zoom = v / 100; render(); });
-    bindRange('panx', (v) => { st.px = v / 100; render(); });
-    bindRange('pany', (v) => { st.py = v / 100; render(); });
+    onFile(q('#file'), async (img, f) => {
+      Object.assign(st, { img, cut: null, aiCut: null, face: null, moved: false, job: st.job + 1 });
+      q('#drop-text').textContent = `${f.name}: drag to reposition, or upload another`;
+      autoFrame(false); statusLine('Finding the face…');
+      await Promise.all([detectFace(img), st.remove ? applyCut() : Promise.resolve()]);
+      if (st.img === img && q('#status').textContent === 'Finding the face…') statusLine('');   // keep any real message (e.g. no face found)
+    });
+    q('#size').addEventListener('change', (e) => { st.size = SIZES[e.target.value]; autoFrame(false); });
+    q('#autoframe').addEventListener('click', () => autoFrame(true));
+    bindRange('zoom', (v) => { touched(); st.zoom = v / 100; render(); });
+    bindRange('panx', (v) => { touched(); st.px = v / 100; render(); });
+    bindRange('pany', (v) => { touched(); st.py = v / 100; render(); });
     bindRange('tol', (v) => { st.tol = v; recompute(); });
     bindRange('soft', (v) => { st.soft = v; recompute(); });
     bindRange('bright', (v) => { st.bright = v; render(); });
@@ -644,7 +783,7 @@
     bindRange('cmp-pos', (v) => { st.split = v; drawCompare(); });
     q('#sw').addEventListener('click', (e) => { const b = e.target.closest('[data-c]'); if (b) { st.bg = b.dataset.c; render(); } });
     q('#custom').addEventListener('input', (e) => { st.bg = e.target.value; render(); });
-    q('#remove').addEventListener('change', (e) => { st.remove = e.target.checked; q('#tolbox').classList.toggle('hidden', !st.remove); computeCut(); render(); });
+    q('#remove').addEventListener('change', (e) => { st.remove = e.target.checked; applyCut(); });
     q('#guide-on').addEventListener('change', (e) => q('#guide').classList.toggle('hidden', !e.target.checked));
     q('#cmp').addEventListener('change', (e) => { st.compare = e.target.checked; q('#cmpbox').classList.toggle('hidden', !st.compare); drawCompare(); });
     q('#paper').addEventListener('change', drawSheetNow); q('#cut').addEventListener('change', drawSheetNow); q('#marks').addEventListener('change', drawSheetNow);
@@ -654,17 +793,16 @@
     cv.addEventListener('pointerdown', (e) => { if (!st.img) return; drag = { x: e.clientX, y: e.clientY, px: st.px, py: st.py }; cv.setPointerCapture(e.pointerId); cv.style.cursor = 'grabbing'; });
     cv.addEventListener('pointermove', (e) => {
       if (!drag) return;
-      const g = geom(), k = cv.width / cv.getBoundingClientRect().width;
+      const g = geom(), k = cv.width / cv.getBoundingClientRect().width; touched();
       if (g.mx > 0) st.px = clamp(drag.px + (e.clientX - drag.x) * k / g.mx, -1, 1);
       if (g.my > 0) st.py = clamp(drag.py + (e.clientY - drag.y) * k / g.my, -1, 1);
-      syncPan(); render();
+      syncControls(); render();
     });
     const end = () => { drag = null; cv.style.cursor = 'grab'; };
     cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
     cv.addEventListener('wheel', (e) => {
       if (!st.img) return;
-      e.preventDefault(); st.zoom = clamp(st.zoom * (e.deltaY < 0 ? 1.05 : 0.95), 1, 4);
-      q('#zoom').value = Math.round(st.zoom * 100); q('#zoom-v').textContent = Math.round(st.zoom * 100); render();
+      e.preventDefault(); touched(); st.zoom = clamp(st.zoom * (e.deltaY < 0 ? 1.05 : 0.95), 1, 4); syncControls(); render();
     }, { passive: false });
 
     q('#dl').addEventListener('click', async () => {
