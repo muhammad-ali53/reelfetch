@@ -225,3 +225,23 @@ body { top: 0 !important; }
 .hero-form .btn-primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
 /* Mobile-only controls stay hidden on desktop no matter how the utility CSS is ordered */
 @media (min-width: 1024px) { #drawer-open, #m-search-open { display: none !important; } }
+
+/* ---------------------------------------------------------------- image tools: one centred shell, balanced two columns */
+.tool-shell, .passport-workspace { max-width: 1040px; margin: 0 auto; }
+.tool-two:not(.hidden), .passport-workspace { display: grid; gap: 32px; grid-template-columns: minmax(0, 1fr); align-items: start; }
+@media (min-width: 900px) {
+  .tool-two:not(.hidden), .passport-workspace { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+}
+.print-block { padding-top: 24px; border-top: 1px solid var(--border); }
+/* Before / After slider: the "after" canvas is the base layer, the "before" canvas is clipped on top of it */
+.cmp { --pos: 50%; position: relative; overflow: hidden; border-radius: 12px; border: 1px solid var(--border); touch-action: none; cursor: ew-resize; user-select: none; }
+.cmp canvas { display: block; width: 100%; height: auto; }
+.cmp-before { position: absolute; inset: 0; clip-path: inset(0 calc(100% - var(--pos)) 0 0); }
+.cmp-before canvas { position: absolute; inset: 0; height: 100%; }
+.cmp-handle { position: absolute; top: 0; bottom: 0; left: var(--pos); width: 3px; margin-left: -1.5px; background: #fff; box-shadow: 0 0 0 1px rgba(15,23,42,.35); }
+.cmp-handle::after { content: "↔"; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: #fff; color: #0f172a; font-size: 16px; box-shadow: 0 2px 8px rgba(15,23,42,.35); }
+.cmp-tag { position: absolute; top: 10px; padding: 3px 10px; border-radius: 999px; background: rgba(15,23,42,.65); color: #fff; font-size: .72rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; pointer-events: none; }
+.cmp-l { left: 10px; } .cmp-r { right: 10px; }
+/* explicit vertical rhythm for stacked tool controls (a hidden first block must not add a gap) */
+.tool-two .space-y-5 > * + * { margin-top: 1.25rem; }
+.tool-two .space-y-5 > .hidden + * { margin-top: 0; }
