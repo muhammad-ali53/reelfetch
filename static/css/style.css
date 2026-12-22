@@ -245,3 +245,35 @@ body { top: 0 !important; }
 /* explicit vertical rhythm for stacked tool controls (a hidden first block must not add a gap) */
 .tool-two .space-y-5 > * + * { margin-top: 1.25rem; }
 .tool-two .space-y-5 > .hidden + * { margin-top: 0; }
+
+/* ================================================================ tool UI kit (v2): sectioned controls, clean rows */
+.tool-section { padding: 22px 0; border-top: 1px solid var(--border); }
+.tool-section:first-child { padding-top: 0; border-top: 0; }
+.tool-h { margin-bottom: 14px; font-size: .72rem; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+.field { display: block; } .field + .field { margin-top: 16px; }
+.field-label { display: block; margin-bottom: 6px; font-size: .85rem; font-weight: 600; }
+.slider-head { display: flex; justify-content: space-between; gap: 12px; font-size: .85rem; font-weight: 600; }
+.slider-head span { color: var(--muted); font-weight: 500; }
+.slider + .slider { margin-top: 2px; }
+.check { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: .9rem; font-weight: 600; cursor: pointer; }
+.check input { width: 18px; height: 18px; flex: none; }
+.check-row { display: flex; flex-wrap: wrap; gap: 0 24px; }
+.btn-row { display: flex; flex-wrap: wrap; gap: 12px; }
+.btn-row > * { flex: 1 1 0; min-width: 150px; }
+.swatches { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; }
+.swatches > * { justify-content: flex-start; padding: 0 14px; gap: 10px; }
+.dot { width: 16px; height: 16px; flex: none; border-radius: 50%; border: 1px solid rgba(15,23,42,.25); }
+.dropzone { display: block; cursor: pointer; padding: 22px 16px; text-align: center; border: 2px dashed var(--border-strong); border-radius: 12px; transition: border-color .15s, background .15s; }
+.dropzone:hover { border-color: var(--brand); background: var(--surface-2); }
+.drop-title { display: block; font-weight: 700; overflow-wrap: anywhere; }
+.drop-sub { display: block; margin-top: 4px; font-size: .8rem; color: var(--muted); }
+.notice { margin-top: 14px; padding: 12px 14px; border-radius: var(--radius); background: var(--surface-2); border: 1px solid var(--border); font-size: .88rem; line-height: 1.5; }
+.notice.bad { background: #fef2f2; border-color: #fecaca; color: #991b1b; }
+.dark .notice.bad { background: #2a1517; border-color: #7f1d1d; color: #fecaca; }
+.notice .btn-row { margin-top: 12px; }
+.fineprint { font-size: .78rem; line-height: 1.55; color: var(--muted); }
+/* video downloader row: input, then Paste / Clear / Get video; wraps cleanly on phones */
+.mw-row { display: flex; flex-wrap: wrap; gap: 10px; }
+.mw-row .input { flex: 1 1 260px; min-width: 0; }
+@media (max-width: 520px) { .mw-row > button { flex: 1 1 0; } }
+.mw-note { margin-top: 14px; font-size: .8rem; line-height: 1.7; text-align: center; color: var(--muted); }
