@@ -3,8 +3,8 @@
 {% from "_comments.html" import reviews_section with context %}
 {% block content %}
 <div class="mx-auto max-w-6xl px-4">{{ ad('top_banner') }}</div>
-<div class="mx-auto grid max-w-6xl gap-8 px-4 pb-10 pt-6 {{ 'lg:grid-cols-[minmax(0,1fr)_300px]' if ads.get('sidebar_banner') }}">
-  <article class="min-w-0" itemscope itemtype="https://schema.org/Article">
+<div class="container-x" style="padding-top:32px;padding-bottom:56px">
+  <article class="mx-auto min-w-0" style="max-width:760px" itemscope itemtype="https://schema.org/Article">
     <nav class="text-sm text-slate-500" aria-label="Breadcrumb"><a href="/" class="hover:text-brand">Home</a> / <a href="/blog" class="hover:text-brand">Blog</a></nav>
     <span class="mt-4 inline-block text-xs font-bold text-brand2">{{ post.category }}</span>
     <h1 class="mt-1 text-3xl font-extrabold leading-tight tracking-tight sm:text-4xl" itemprop="headline">{{ post.title }}</h1>
@@ -29,7 +29,7 @@
     </section>
     {{ reviews_section("blog/" ~ post.slug, reviews, user) }}
   </article>
-  {% if ads.get('sidebar_banner') %}<aside class="lg:sticky lg:top-24 lg:self-start">{{ ad('sidebar_banner') }}</aside>{% endif %}
+  {{ ad('sidebar_banner') }}
 </div>
 {% endblock %}
 {% block scripts %}<script src="/static/js/reviews.js" defer></script>{% endblock %}

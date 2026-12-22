@@ -7,8 +7,9 @@
 <a href="/{{ t.slug }}" class="glass-card group flex items-start gap-3 p-4 transition hover:-translate-y-0.5">
   <span class="grid h-11 w-11 shrink-0 place-items-center rounded-xl [&>svg]:h-6 [&>svg]:w-6" style="background:{{ t.color }}1f;color:{{ t.color }}">{{ t.svg|safe }}</span>
   <span class="min-w-0">
-    <span class="block font-bold leading-tight group-hover:text-coral">{{ t.name }}</span>
-    <span class="mt-1 inline-block rounded-full bg-black/5 px-2 py-0.5 text-[11px] font-semibold dark:bg-white/10">{{ t.badge }}</span>
+    <span class="block font-bold leading-tight group-hover:text-brand">{{ t.name }}</span>
+    <span class="mt-0.5 block text-xs text-slate-500 dark:text-slate-400">{{ t.tagline }}</span>
+    <span class="mt-1.5 inline-block rounded-full bg-black/5 px-2 py-0.5 text-[11px] font-semibold dark:bg-white/10">{{ t.badge }}</span>
   </span>
 </a>
 {% endmacro %}
@@ -28,18 +29,12 @@
 {# Downloader workspace used by every video tool. app.js reads data-engine: media | mp3 | enhance | tags #}
 {% macro media_widget(engine) %}
 <div id="media-tool" data-engine="{{ engine }}" class="glass-card p-3 sm:p-5">
-  <form id="fetch-form" novalidate>
+  <form id="fetch-form" class="mw-row" novalidate>
     <label for="url-input" class="sr-only">Video link</label>
-    <div class="flex flex-col gap-2 sm:flex-row">
-      <div class="relative flex-1">
-        <input id="url-input" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="Paste a video link here" class="input h-14 w-full pr-28 text-base">
-        <div class="absolute right-2 top-1/2 flex -translate-y-1/2 gap-1">
-          <button id="clear-btn" type="button" class="hidden h-10 rounded-xl px-3 text-sm font-semibold text-slate-500 hover:bg-black/5 dark:hover:bg-white/10">Clear</button>
-          <button id="paste-btn" type="button" class="h-10 rounded-xl bg-slate-900/90 px-3 text-sm font-semibold text-white dark:bg-white/15">Paste</button>
-        </div>
-      </div>
-      <button id="fetch-btn" type="submit" class="btn-primary h-14 sm:w-40" data-smartlink>Get video</button>
-    </div>
+    <input id="url-input" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="Paste a video link here" class="input">
+    <button id="paste-btn" type="button" class="btn-secondary">Paste</button>
+    <button id="clear-btn" type="button" class="btn-ghost hidden">Clear</button>
+    <button id="fetch-btn" type="submit" class="btn-primary" data-smartlink>Get video</button>
   </form>
 
   <div id="preview" class="mt-4 hidden overflow-hidden rounded-2xl border border-black/5 dark:border-white/10" aria-live="polite">
@@ -81,6 +76,6 @@
     </div>
     {% endif %}
   </div>
-  <p class="mt-3 text-center text-xs text-slate-500 dark:text-slate-400">Guests: {{ auth_options.guest_limit }} free downloads a day · Free account: {{ auth_options.free_limit }} · Pro: unlimited. Only download content you own or have permission to save.</p>
+  <p class="mw-note">Free limits: {{ auth_options.guest_limit }} downloads a day as a guest, {{ auth_options.free_limit }} with a free account, unlimited with Pro.<br>Only download content you own or have permission to save.</p>
 </div>
 {% endmacro %}

@@ -5,7 +5,7 @@
 <div class="container-x">{{ ad('top_banner') }}</div>
 
 <div class="container-x" style="padding-top:40px;padding-bottom:64px">
-  <div class="grid gap-10 {{ 'lg:grid-cols-[minmax(0,1fr)_300px]' if ads.get('sidebar_banner') }}">
+  <div>
     <div class="min-w-0">
       <!-- Hero: this tool's own logo and name, centred -->
       <header class="text-center" aria-labelledby="tool-title">
@@ -21,6 +21,7 @@
       </section>
 
       {{ ad('middle_banner') }}
+      {{ ad('sidebar_banner') }}
 
       <section class="mt-16" aria-labelledby="guide-title">
         <h2 id="guide-title" class="section-title">How to use the {{ tool.name }}</h2>
@@ -43,7 +44,6 @@
         {% for p in posts %}<a class="row-link" href="/blog/{{ p.slug }}" data-smartlink>{{ p.title }}<span>{{ p.read_minutes }} min read</span></a>{% endfor %}
       </section>
     </div>
-    {% if ads.get('sidebar_banner') %}<aside class="lg:sticky lg:top-24 lg:self-start" aria-label="Sidebar">{{ ad('sidebar_banner') }}</aside>{% endif %}
   </div>
 </div>
 {% endblock %}
