@@ -7,7 +7,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PORT=7860 \
     OMP_NUM_THREADS=2 \
-    AI_MAX_CONCURRENCY=1
+    AI_MAX_CONCURRENCY=1 \
+    U2NET_HOME=/home/appuser/.u2net
 
 # FFmpeg does all the merging, MP3 conversion and enhancement
 RUN apt-get update \

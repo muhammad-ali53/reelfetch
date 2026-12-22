@@ -202,7 +202,7 @@ async def lifespan(_: FastAPI):
     WORK_ROOT.mkdir(parents=True, exist_ok=True)
     db.init_db()
     threading.Thread(target=_janitor, daemon=True).start()
-    if os.getenv("AI_PRELOAD", "0") == "1":  # load the cut-out model now instead of on the first request
+    if os.getenv("AI_PRELOAD", "1") == "1":  # load the cut-out model in the background so the first visitor is not the one waiting
         threading.Thread(target=image_ai.warmup, daemon=True).start()
     yield
 
