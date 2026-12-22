@@ -1,18 +1,22 @@
 """utils/image_ai.py - server-side portrait tools for the image pages.
 
-  remove_bg_bytes(bytes) -> bytes   transparent PNG cut-out (rembg + the small u2netp model)
+  remove_bg_bytes(bytes) -> bytes   transparent PNG cut-out (u2netp segmentation model)
   detect_face_box(bytes) -> dict    {found, x, y, w, h} of the main face, normalised to 0..1
 
-Design notes
-  * Heavy libraries (rembg, OpenCV, numpy, Pillow) are imported lazily inside the functions. The rest of the
-    site still boots where they are missing (local development) and start-up stays fast. A missing library
-    surfaces as ImageAIError("ai_unavailable"), and the front end falls back to its in-browser tools.
-  * The neural net only sees a downscaled copy (INFER_SIDE). Its mask is then scaled back up and applied to the
-    full-resolution photo, so the cut-out keeps its sharpness while inference stays fast and light on memory.
-  * At most AI_MAX_CONCURRENCY cut-outs run at once (default 1); extra requests wait up to AI_QUEUE_WAIT seconds.
-    On a 512 MB instance that is what keeps one busy moment from exhausting memory.
+Why the model is run through onnxruntime directly
+  Importing the `rembg` package pulls in scipy, scikit-image, pymatting and numba. On a small shared CPU that import alone
+  takes tens of seconds and a lot of memory, which is what made the first cut-out time out. rembg is only needed to
+  DOWNLOAD the model (the Dockerfile does that at build time); at run time we load the same u2netp.onnx file ourselves
+  and repeat rembg's own pre/post-processing, which is a few lines.
 
-Environment: REMBG_MODEL (default u2netp), AI_MAX_CONCURRENCY, AI_QUEUE_WAIT, AI_PRELOAD (see main.py).
+Other design notes
+  * Heavy libraries are imported lazily, so the site boots without them. A missing library or model surfaces as
+    ImageAIError("ai_unavailable") and the front end shows a clear message instead of a broken result.
+  * Faces are protected: when a face is detected, an ellipse over it is forced fully opaque, so a weak mask can
+    never punch a hole through the face.
+  * At most AI_MAX_CONCURRENCY cut-outs run at once (default 1); extra requests wait up to AI_QUEUE_WAIT seconds.
+
+Environment: REMBG_MODEL (default u2netp), U2NET_HOME (model folder), AI_MAX_CONCURRENCY, AI_QUEUE_WAIT, OMP_NUM_THREADS.
 """
 from __future__ import annotations
 
@@ -25,8 +29,8 @@ from contextlib import contextmanager
 log = logging.getLogger("alitools.image_ai")
 
 MODEL_NAME = os.getenv("REMBG_MODEL", "u2netp")   # 4.7 MB; "u2net_human_seg" is more accurate but ~170 MB
+MODEL_INPUT = 320           # the u2net family works on 320 x 320 inputs
 MAX_PIXELS = 40_000_000     # refuse bigger images before decoding them (decompression-bomb guard)
-INFER_SIDE = 1024           # long edge the network works on
 OUTPUT_SIDE = 3000          # long edge of the returned cut-out, at most
 FACE_SIDE = 800             # long edge used for face detection
 QUEUE_WAIT = float(os.getenv("AI_QUEUE_WAIT", "25"))
@@ -87,22 +91,57 @@ def _inference_slot():
         _slots.release()
 
 
+def _model_file() -> str:
+    home = os.getenv("U2NET_HOME") or os.path.join(os.path.expanduser("~"), ".u2net")
+    return os.path.join(home, f"{MODEL_NAME}.onnx")
+
+
+def _download_model() -> None:
+    """Only used when the model file is missing at run time (the Dockerfile normally bakes it into the image)."""
+    try:
+        from rembg import new_session   # downloads the file into U2NET_HOME as a side effect
+        new_session(MODEL_NAME)
+    except Exception as exc:  # noqa: BLE001
+        log.error("Model file %s is missing and could not be downloaded: %s", _model_file(), exc)
+        raise ImageAIError("ai_unavailable", "The background-removal model is not installed on this server.", 503) from exc
+
+
 def get_session():
-    """The shared rembg session, created once. Needs the model file the Dockerfile downloads at build time."""
+    """The shared onnxruntime session for the u2netp model, created once."""
     global _session
     if _session is None:
         with _session_lock:
             if _session is None:
                 try:
-                    from rembg import new_session
+                    import onnxruntime as ort
                 except ImportError as exc:
                     raise ImageAIError("ai_unavailable", "Background removal isn't installed on this server.", 503) from exc
+                if not os.path.isfile(_model_file()):
+                    _download_model()
                 try:
-                    _session = new_session(MODEL_NAME, providers=["CPUExecutionProvider"])
+                    opts = ort.SessionOptions()
+                    opts.intra_op_num_threads = max(1, int(os.getenv("OMP_NUM_THREADS", "2")))
+                    opts.inter_op_num_threads = 1
+                    _session = ort.InferenceSession(_model_file(), sess_options=opts, providers=["CPUExecutionProvider"])
                 except Exception as exc:  # noqa: BLE001
-                    log.exception("Could not load the %s model", MODEL_NAME)
+                    log.exception("Could not load %s", _model_file())
                     raise ImageAIError("ai_unavailable", "The background-removal model could not be loaded.", 503) from exc
     return _session
+
+
+def _predict_mask(session, img):
+    """Soft foreground mask ('L', same size as `img`). Same pre/post-processing rembg applies to the u2net models."""
+    import numpy as np
+    from PIL import Image
+    small = img.convert("RGB").resize((MODEL_INPUT, MODEL_INPUT), Image.LANCZOS)
+    arr = np.asarray(small, dtype=np.float32)
+    arr = arr / max(float(arr.max()), 1e-6)
+    arr = (arr - np.array([0.485, 0.456, 0.406], dtype=np.float32)) / np.array([0.229, 0.224, 0.225], dtype=np.float32)
+    batch = np.ascontiguousarray(arr.transpose(2, 0, 1)[None], dtype=np.float32)
+    pred = session.run(None, {session.get_inputs()[0].name: batch})[0][0, 0]
+    lo, hi = float(pred.min()), float(pred.max())
+    pred = (pred - lo) / max(hi - lo, 1e-6)
+    return Image.fromarray((pred * 255).astype("uint8")).resize(img.size, Image.LANCZOS)
 
 
 def _get_cascade():
@@ -127,37 +166,14 @@ def _get_cascade():
 
 
 # --------------------------------------------------------------------------- public API
-def remove_bg_bytes(image_bytes: bytes) -> bytes:
-    """Return a transparent PNG with the subject cut out. Never touches the RGB pixels, only the alpha mask."""
-    from PIL import Image, ImageFilter
-    img = _fit(_open_image(image_bytes), OUTPUT_SIDE)
-    small = _fit(img, INFER_SIDE)
-    with _inference_slot():
-        session = get_session()
-        from rembg import remove
-        cut = remove(small, session=session)            # RGBA from the neural network
-    mask = cut.getchannel("A")
-    # Clean the mask: drop faint haze in the background and make the subject's interior fully solid, so faces and
-    # clothes are never left see-through; then a very light blur keeps the edge smooth instead of jagged.
-    mask = mask.point(lambda a: 0 if a < 12 else (255 if a > 243 else a)).filter(ImageFilter.GaussianBlur(0.8))
-    if mask.size != img.size:
-        mask = mask.resize(img.size, Image.LANCZOS)
-    out = img.convert("RGBA")
-    out.putalpha(mask)
-    buf = io.BytesIO()
-    out.save(buf, format="PNG", compress_level=3)
-    return buf.getvalue()
-
-
-def detect_face_box(image_bytes: bytes) -> dict:
-    """Largest frontal face as fractions of the image: {found, x, y, w, h}. found=False when none is seen."""
-    img = _open_image(image_bytes)
-    small = _fit(img, FACE_SIDE)
+def _largest_face(img):
+    """Largest frontal face in `img` as fractions (x, y, w, h), or None. Raises ImageAIError if detection is unavailable."""
     try:
         import cv2
         import numpy as np
     except ImportError as exc:
         raise ImageAIError("ai_unavailable", "Face detection isn't installed on this server.", 503) from exc
+    small = _fit(img, FACE_SIDE)
     gray = cv2.equalizeHist(cv2.cvtColor(np.asarray(small), cv2.COLOR_RGB2GRAY))
     height, width = gray.shape
     min_side = max(24, int(min(height, width) * 0.08))
@@ -167,14 +183,56 @@ def detect_face_box(image_bytes: bytes) -> dict:
         if len(faces) == 0:  # second, more forgiving pass for slightly tilted or shadowed faces
             faces = cascade.detectMultiScale(gray, scaleFactor=1.05, minNeighbors=3, minSize=(min_side, min_side))
     if len(faces) == 0:
-        return {"found": False, "x": 0.0, "y": 0.0, "w": 0.0, "h": 0.0}
+        return None
     x, y, w, h = max(faces, key=lambda f: int(f[2]) * int(f[3]))   # the main subject is the biggest face
-    return {"found": True, "x": round(float(x) / width, 4), "y": round(float(y) / height, 4),
-            "w": round(float(w) / width, 4), "h": round(float(h) / height, 4)}
+    return float(x) / width, float(y) / height, float(w) / width, float(h) / height
+
+
+def _protect_face(img, mask):
+    """Force an ellipse over the detected face fully opaque, so a weak mask can never erase part of the face."""
+    from PIL import Image, ImageChops, ImageDraw, ImageFilter
+    try:
+        face = _largest_face(img)
+    except ImageAIError:
+        return mask                    # no detector available: keep the model's mask as it is
+    if not face:
+        return mask
+    fx, fy, fw, fh = face
+    W, H = img.size
+    cx, cy, rx, ry = (fx + fw / 2) * W, (fy + fh * 0.52) * H, fw * W * 0.46, fh * H * 0.58
+    guard = Image.new("L", img.size, 0)
+    ImageDraw.Draw(guard).ellipse((cx - rx, cy - ry, cx + rx, cy + ry), fill=255)
+    guard = guard.filter(ImageFilter.GaussianBlur(max(2.0, fw * W * 0.04)))
+    return ImageChops.lighter(mask, guard)
+
+
+def remove_bg_bytes(image_bytes: bytes) -> bytes:
+    """Return a transparent PNG with the subject cut out. Never touches the RGB pixels, only the alpha mask."""
+    from PIL import ImageFilter
+    img = _fit(_open_image(image_bytes), OUTPUT_SIDE)
+    with _inference_slot():
+        mask = _predict_mask(get_session(), img)
+    mask = _protect_face(img, mask)
+    # Clean the mask: drop faint haze in the background and make the subject's interior fully solid, so faces and
+    # clothes are never left see-through; then a very light blur keeps the edge smooth instead of jagged.
+    mask = mask.point(lambda a: 0 if a < 12 else (255 if a > 243 else a)).filter(ImageFilter.GaussianBlur(0.8))
+    out = img.convert("RGBA")
+    out.putalpha(mask)
+    buf = io.BytesIO()
+    out.save(buf, format="PNG", compress_level=1)
+    return buf.getvalue()
+
+
+def detect_face_box(image_bytes: bytes) -> dict:
+    """Largest frontal face as fractions of the image: {found, x, y, w, h}. found=False when none is seen."""
+    face = _largest_face(_open_image(image_bytes))
+    if not face:
+        return {"found": False, "x": 0.0, "y": 0.0, "w": 0.0, "h": 0.0}
+    return {"found": True, "x": round(face[0], 4), "y": round(face[1], 4), "w": round(face[2], 4), "h": round(face[3], 4)}
 
 
 def warmup() -> None:
-    """Load the model and the cascade ahead of the first request (main.py calls this when AI_PRELOAD=1)."""
+    """Load the model and the cascade ahead of the first request (main.py does this in the background at start-up)."""
     for loader in (get_session, _get_cascade):
         try:
             loader()
