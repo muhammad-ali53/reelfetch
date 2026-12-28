@@ -40,7 +40,6 @@ COMMUNITY_ICONS = {
     "link": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>',
 }
 
-
 def active_community_links() -> list[dict]:
     """Links that are enabled AND have a non-empty URL, with their icon SVG attached.
 
@@ -58,11 +57,12 @@ def active_community_links() -> list[dict]:
         })
     return links
 
-
 # --------------------------------------------------------------------------- Adsterra
 # Constructed cleanly so URLs never truncate on copy-paste.
 _AD_HOST = "https://www." + "highperformanceformat.com"
-_BICEA_HOST = "https://bicea." + "org/22"
+_BICEA_MOBILE = "https://bicea." + "org/22"
+_BICEA_NATIVE = "https://bicea." + "org/21"
+_NATIVE_ID = "552d5a983d98dcf30962e1109a0fdd18"
 
 def _banner_script(key: str, width: int, height: int) -> str:
     return (
@@ -78,7 +78,6 @@ def _banner_script(key: str, width: int, height: int) -> str:
         f'<script src="{_AD_HOST}/{key}/invoke.js"></script>\n'
     )
 
-
 def _responsive_top_banner() -> str:
     mobile_key = "400ab6e39527fe22c3f139ed7b794bed"
     desktop_key = "3fa73e09fe445b79f8961aa7d9dd325a"
@@ -91,18 +90,21 @@ def _responsive_top_banner() -> str:
         f"      : {{ 'key': '{desktop_key}', 'format': 'iframe', 'height': 90, 'width': 728, 'params': {{}} }};\n"
         "    var s = document.createElement('script');\n"
         "    s.setAttribute('data-cfasync', 'false');\n"
-        f"    s.src = isMobile ? '{_BICEA_HOST}/{mobile_key}' : '{_AD_HOST}/{desktop_key}/invoke.js';\n"
+        f"    s.src = isMobile ? '{_BICEA_MOBILE}/{mobile_key}' : '{_AD_HOST}/{desktop_key}/invoke.js';\n"
         "    document.currentScript.parentNode.appendChild(s);\n"
         "  })();\n"
         "</script>\n"
     )
-
 
 ADS = {
     "top_banner": _responsive_top_banner(),
     "middle_banner": _banner_script("509193341d947b604e71892e958dc393", 300, 250),
     "sidebar_banner": _banner_script("2c3b3fa95b4c145f8cd270f1d7316436", 160, 600),
     "in_article_banner": _banner_script("509193341d947b604e71892e958dc393", 300, 250),
+    "native_banner": (
+        f'<script async fetchpriority="high" data-cfasync="false" src="{_BICEA_NATIVE}/{_NATIVE_ID}"></script>\n'
+        f'<div id="container-{_NATIVE_ID}"></div>\n'
+    ),
 }
 
 # Smartlink: opened in a new tab from tool buttons, community links and blog links.
@@ -112,11 +114,9 @@ SMARTLINK_URL = os.getenv("SMARTLINK_URL", _DEFAULT_SMARTLINK)
 MAX_SMARTLINK_OPENS = 2          # per browser session, so visitors are never spammed
 SMARTLINK_COOLDOWN_SECONDS = 60  # minimum gap between two opens
 
-
 def ad_slots() -> dict:
     """Only the slots that actually contain a snippet."""
     return {name: code for name, code in ADS.items() if code and code.strip()}
-
 
 # --------------------------------------------------------------------------- template glue
 def template_context() -> dict:
