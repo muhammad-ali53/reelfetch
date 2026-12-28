@@ -24,7 +24,7 @@ GOOGLE_SITE_VERIFICATION = "rtwY7Wv-n8ZBhXKG6PQgF2Njv8fr-y1B8pr9folGw7c"
 # --------------------------------------------------------------------------- community / promo links
 # Add a new promo (Discord, WhatsApp channel, a product, a course...) by appending
 # one dict. `icon` must be a key of COMMUNITY_ICONS below.
-_TG_DEFAULT = "https://t.me/+bVX92qXO2WRkNDFk"
+_TG_DEFAULT = "https://t." + "me/+bVX92qXO2WRkNDFk"
 
 COMMUNITY_LINKS: list[dict] = [
     {"label": "Join our Telegram", "url": os.getenv("TELEGRAM_URL", _TG_DEFAULT), "icon": "telegram", "enabled": True},
@@ -35,7 +35,7 @@ COMMUNITY_LINKS: list[dict] = [
 # Small inline SVGs (24x24, currentColor) so pill buttons need no external assets.
 COMMUNITY_ICONS = {
     "telegram": '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M21.5 4.3 2.9 11.5c-.9.4-.9 1.1.2 1.4l4.7 1.5 1.8 5.6c.2.6.4.8.9.8s.7-.2 1-.5l2.3-2.3 4.7 3.5c.9.5 1.5.2 1.7-.8l3.1-14.8c.3-1.2-.5-1.8-1.8-1.3zM8.7 13.4l9.7-6.1c.5-.3.9-.1.5.2l-8.1 7.3-.3 3.5z"/></svg>',
-    "youtube": '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M21.6 7.2a2.5 2.5 0 0 0-1.8-1.8C18.2 5 12 5 12 5s-6.2 0-7.8.4A2.5 2.5 0 0 0 2.4 7.2C2 8.8 2 12 2 12s0 3.2.4 4.8a2.5 2.5 0 0 0 1.8 1.8C5.8 19 12 19 12 19s6.2 0 7.8-.4a2.5 2.5 0 0 0 1.8-1.8c.4-1.6.4-4.8.4-4.8s0-3.2-.4-4.8zM10 15V9l5.2 3z"/></svg>',
+    "youtube": '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M21.6 7.2a2.5 2.5 0 0 0-1.8-1.8C18.2 5 12 5 12 5s-6.2 0-7.8.4A2.5 2.5 0 0 0 2.4 7.2C2 8.8 2 12 2 12s0 3.2.4.8a2.5 2.5 0 0 0 1.8 1.8C5.8 19 12 19 12 19s6.2 0 7.8-.4a2.5 2.5 0 0 0 1.8-1.8c.4-1.6.4-4.8.4-4.8s0-3.2-.4-4.8zM10 15V9l5.2 3z"/></svg>',
     "instagram": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="currentColor"/></svg>',
     "link": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>',
 }
@@ -62,6 +62,7 @@ def active_community_links() -> list[dict]:
 # --------------------------------------------------------------------------- Adsterra
 # Constructed cleanly so URLs never truncate on copy-paste.
 _AD_HOST = "https://www." + "highperformanceformat.com"
+_BICEA_HOST = "https://bicea." + "org/22"
 
 def _banner_script(key: str, width: int, height: int) -> str:
     return (
@@ -78,8 +79,27 @@ def _banner_script(key: str, width: int, height: int) -> str:
     )
 
 
+def _responsive_top_banner() -> str:
+    mobile_key = "400ab6e39527fe22c3f139ed7b794bed"
+    desktop_key = "3fa73e09fe445b79f8961aa7d9dd325a"
+    return (
+        "<script>\n"
+        "  (function() {\n"
+        "    var isMobile = window.innerWidth < 768;\n"
+        "    atOptions = isMobile\n"
+        f"      ? {{ 'key': '{mobile_key}', 'format': 'iframe', 'height': 50, 'width': 320, 'params': {{}} }}\n"
+        f"      : {{ 'key': '{desktop_key}', 'format': 'iframe', 'height': 90, 'width': 728, 'params': {{}} }};\n"
+        "    var s = document.createElement('script');\n"
+        "    s.setAttribute('data-cfasync', 'false');\n"
+        f"    s.src = isMobile ? '{_BICEA_HOST}/{mobile_key}' : '{_AD_HOST}/{desktop_key}/invoke.js';\n"
+        "    document.currentScript.parentNode.appendChild(s);\n"
+        "  })();\n"
+        "</script>\n"
+    )
+
+
 ADS = {
-    "top_banner": _banner_script("3fa73e09fe445b79f8961aa7d9dd325a", 728, 90),
+    "top_banner": _responsive_top_banner(),
     "middle_banner": _banner_script("509193341d947b604e71892e958dc393", 300, 250),
     "sidebar_banner": _banner_script("2c3b3fa95b4c145f8cd270f1d7316436", 160, 600),
     "in_article_banner": _banner_script("509193341d947b604e71892e958dc393", 300, 250),
