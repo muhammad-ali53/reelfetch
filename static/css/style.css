@@ -154,7 +154,7 @@ details.faq summary { display: flex; justify-content: space-between; gap: 1rem; 
 details.faq summary::-webkit-details-marker { display: none; }
 details.faq summary::after { content: "+"; font-size: 1.25rem; line-height: 1; color: var(--muted); transition: transform .2s; }
 details.faq[open] summary::after { transform: rotate(45deg); }
-.ad-box { display: none; justify-content: center; margin: 1.5rem auto; overflow: hidden; max-width: 100%; }
+.ad-box { display: flex; justify-content: center; align-items: center; margin: 1.5rem auto; overflow-x: auto; max-width: 100%; }
 .ad-box.is-live { display: flex; }
 .drag-on { outline: 2px dashed var(--brand); outline-offset: 4px; }
 .search-item { display: flex; align-items: center; gap: .75rem; padding: .6rem .65rem; border-radius: var(--radius); }
