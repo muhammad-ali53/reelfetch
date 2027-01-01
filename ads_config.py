@@ -24,7 +24,7 @@ GOOGLE_SITE_VERIFICATION = "rtwY7Wv-n8ZBhXKG6PQgF2Njv8fr-y1B8pr9folGw7c"
 # --------------------------------------------------------------------------- community / promo links
 # Add a new promo (Discord, WhatsApp channel, a product, a course...) by appending
 # one dict. `icon` must be a key of COMMUNITY_ICONS below.
-_TG_DEFAULT = "https://t." + "me/+bVX92qXO2WRkNDFk"
+_TG_DEFAULT = "https://t.me/+Vl7h0pRJp2Y2NTY0"
 
 COMMUNITY_LINKS: list[dict] = [
     {"label": "Join our Telegram", "url": os.getenv("TELEGRAM_URL", _TG_DEFAULT), "icon": "telegram", "enabled": True},
